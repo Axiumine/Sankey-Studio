@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Axiumine/Sankey-Studio/main/docs/images/logo.svg" alt="Sankey Studio logo" width="160" height="160">
+</p>
+
 # Sankey Studio
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15611/badge)](https://www.bestpractices.dev/projects/15611)
