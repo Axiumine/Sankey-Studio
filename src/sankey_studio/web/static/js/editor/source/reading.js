@@ -42,7 +42,7 @@ function headKey(spec) {
     return "";
   }
   const content = spec.content ?? "";
-  const end = content.search(/\r|\n/);
+  const end = content.search(/[\r\n]/);
   const head = spec.origin === "file" ? (spec.path ?? "") : content.slice(0, end < 0 ? content.length : end);
   return [spec.origin, head, spec.format, spec.delimiter, spec.has_header].join("\u0000");
 }
