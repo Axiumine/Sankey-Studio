@@ -10,6 +10,8 @@
  * - `refresh()` runs the request after a short quiet period (draft edits arrive in bursts),
  *   `refresh({immediate: true})` at once; a sequence number drops answers that arrive late, so the
  *   table never shows an older page (requests are not aborted: that shows up as a failed request);
+ *   while the source reader is at work (../reading-gate.js) the request waits for it, and every
+ *   `refresh` of that time resolves with the one request sent when the reader is done;
  * - `onState(state)` receives `{phase, rows, total, page, pages, error}` with `phase` one of
  *   `empty` (the draft has no input yet), `loading` (first load, no rows to show), `ready`,
  *   `refreshing` (a request is running, the previous rows stay), `error` (the rows of the last good
@@ -21,6 +23,7 @@
 
 import { debounce } from "../../core/debounce.js";
 import { hasSourceInput, retryFailedPreview } from "../preview.js";
+import { isReading, onReadingDone } from "../reading-gate.js";
 
 export const PAGE_SIZE = 100;
 
@@ -43,7 +46,9 @@ class Loader {
     this.data = { rows: [], total: 0 };
     this.sequence = 0;
     this.failed = false;
+    this.waiting = null;
     this.schedule = debounce(() => this.run(), debounceMs);
+    this.offReading = onReadingDone(store, () => this.release());
   }
 
   pages() {
@@ -73,7 +78,31 @@ class Loader {
     return { offset: (page - 1) * this.pageSize, limit: this.pageSize, q: q.trim(), only_uncategorized: onlyUncategorized ? true : undefined, sort };
   }
 
-  async run() {
+  /** Loads the page now, or once the source reader is done: the draft is about to change. */
+  run() {
+    if (!isReading(this.store)) {
+      return this.load();
+    }
+    if (!this.waiting) {
+      this.waiting = {};
+      this.waiting.promise = new Promise((resolve) => {
+        this.waiting.resolve = resolve;
+      });
+    }
+    return this.waiting.promise;
+  }
+
+  /** The source reader is done: the request that waited for it goes now. */
+  release() {
+    const waiting = this.waiting;
+    if (waiting) {
+      this.waiting = null;
+      this.schedule.cancel();
+      this.load().then(waiting.resolve);
+    }
+  }
+
+  async load() {
     this.sequence += 1;
     const mine = this.sequence;
     const draft = this.store.get().draft;
@@ -91,7 +120,7 @@ class Loader {
       this.data = { rows: page.rows, total: page.total };
       if (page.rows.length === 0 && page.total > 0 && this.query.page > 1) {
         this.query.page = this.pages();
-        await this.run();
+        await this.load();
         return;
       }
       this.emit("ready");
@@ -115,6 +144,8 @@ class Loader {
   dispose() {
     this.sequence += 1;
     this.schedule.cancel();
+    this.waiting = null;
+    this.offReading();
   }
 }
 

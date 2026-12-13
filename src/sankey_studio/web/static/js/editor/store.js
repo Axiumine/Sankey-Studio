@@ -11,7 +11,8 @@
  *           `folder_id` (the collection the graph sits in, or the one a new graph will be created
  *           in) is read-only metadata: it is not editable and `toPayload()` never sends it.
  *   bundle  the last RenderBundle from POST /preview (or null).
- *   status  `{saving, dirty, previewing, error}`; `error` is `{source, status, code, message,
+ *   status  `{saving, dirty, previewing, reading, error}`; `reading` is the gate of
+ *           editor/reading-gate.js (the source reader is still guessing the columns); `error` is `{source, status, code, message,
  *           details}` from the last failed preview/save, or null. `source` says who wrote it:
  *           "preview" (the preview loop, editor/preview.js) or "save" (the save bar,
  *           editor/savebar/panel.js, which writes a 422 so the form panels can mark the fields).
@@ -57,7 +58,7 @@ export function initialState(overrides = {}) {
     draft: emptyDraft(),
     meta: { id: null, name: "", description: "", tags: [], revision: null, created_at: null, updated_at: null, folder_id: null },
     bundle: null,
-    status: { saving: false, dirty: false, previewing: false, error: null },
+    status: { saving: false, dirty: false, previewing: false, reading: false, error: null },
     ...overrides,
   };
 }

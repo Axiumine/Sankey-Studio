@@ -8,6 +8,8 @@
  * Format detection uses POST /api/v1/sources/detect on the first 4096 characters when the format
  * is "auto". The sample is the pasted text or the first lines of the chosen file
  * (GET /sources/files/{name}/preview). Everything is debounced and the newest request wins.
+ * While the header of the source is not read yet the reading gate (../reading-gate.js) is closed:
+ * the column guess is about to change the draft, so the preview and the entries wait for it.
  * Test id: source-format.
  */
 
@@ -15,6 +17,7 @@ import { debounce } from "../../core/debounce.js";
 import { h } from "../../core/dom.js";
 import { field, selectInput } from "../../core/form.js";
 import { bindSelect } from "../meta/bind.js";
+import { setReading } from "../reading-gate.js";
 import { delimiterFor, parseRecords } from "./columns.js";
 import { createMapping } from "./mapping.js";
 
@@ -33,12 +36,26 @@ const HELP = {
 const SAMPLE_CHARS = 20000;
 const DETECT_CHARS = 4096;
 
+/** What decides the header of a text source: when it changes, the columns are guessed anew. */
+function headKey(spec) {
+  if (spec.type !== "text") {
+    return "";
+  }
+  const content = spec.content ?? "";
+  const end = content.search(/\r|\n/);
+  const head = spec.origin === "file" ? (spec.path ?? "") : content.slice(0, end < 0 ? content.length : end);
+  return [spec.origin, head, spec.format, spec.delimiter, spec.has_header].join("\u0000");
+}
+
 class Reading {
   constructor({ store, api, files, fields }) {
     this.store = store;
     this.api = api;
     this.files = files;
     this.sequence = 0;
+    // headKey of the source the reader last finished with. A saved graph opens with its header
+    // read: its columns were chosen when it was saved, so its first preview does not wait.
+    this.readKey = store.get().meta.id == null ? "" : headKey(store.get().draft.source);
     this.detected = { sample: null, format: null };
     const control = selectInput({ options: FORMATS, "data-testid": "source-format" });
     this.format = field({ label: "Format", control, hint: "" });
@@ -58,6 +75,9 @@ class Reading {
 
   onSource(spec) {
     this.el.hidden = spec.type !== "text";
+    if (headKey(spec) !== this.readKey) {
+      setReading(this.store, true); // a header to read: the preview and the entries wait
+    }
     this.refresh();
   }
 
@@ -94,11 +114,12 @@ class Reading {
   async run() {
     const spec = this.store.get().draft.source;
     this.el.hidden = spec.type !== "text";
-    if (this.el.hidden) {
-      return;
-    }
     this.sequence += 1;
     const mine = this.sequence;
+    if (this.el.hidden) {
+      this.done(spec);
+      return;
+    }
     const sample = await this.sampleOf(spec);
     const detected = spec.format === "auto" || spec.format == null ? await this.detect(sample) : null;
     if (mine !== this.sequence) {
@@ -107,6 +128,15 @@ class Reading {
     const format = spec.format && spec.format !== "auto" ? spec.format : (detected ?? "csv");
     this.format.setHint(spec.format === "auto" || spec.format == null ? this.detectionHint(sample, detected) : "");
     this.show(format, sample, this.store.get().draft.source);
+    this.done(spec);
+  }
+
+  /** The reader finished with `spec`: the gate opens, unless the source got another header meanwhile. */
+  done(spec) {
+    this.readKey = headKey(spec);
+    if (headKey(this.store.get().draft.source) === this.readKey) {
+      setReading(this.store, false);
+    }
   }
 
   detectionHint(sample, detected) {
@@ -135,6 +165,7 @@ class Reading {
     this.sequence += 1;
     this.offs.forEach((off) => off());
     this.mapping.dispose();
+    setReading(this.store, false);
   }
 }
 

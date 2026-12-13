@@ -51,7 +51,9 @@ Recipes (these are the waits the e2e helpers in `tests/e2e/support/uiwait.py` im
   the change and `false` when the bundle is in, and the chart then redraws (`data-ready` goes `false`
   and `true` in the same task). The old chart keeps `data-ready=true` while the request runs, so never
   wait for `data-ready` alone: wait for `data-loading=false`, `data-ready=true` and the expected
-  content (`stats`, `entries-total`).
+  content (`stats`, `entries-total`). After a new text source (a chosen or uploaded file, a pasted
+  header) the preview also waits for the source reader, so it can start later than 300 ms;
+  `data-loading` stays `true` meanwhile. The first preview of a saved graph does not wait.
 * **Style and Export controls.** Open the popover first (`chart-settings-button`, then the tab), and open it
   again right before using a control after touching the page: it closes on any press or focus outside it.
 * **Viewer.** `sankey-chart[data-ready=true]`. For the donut click `chart-tab-donut`, then wait for

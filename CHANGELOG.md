@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `docs/release.md` says what to do when the TestPyPI install picks an unrelated package with the name of a dependency, and `docs/assurance-case.md` names both signed tags (`v0.1.0`, `v0.2.0`).
 
+### Fixed
+
+- The editor no longer sends a preview or an entries request for a newly chosen, uploaded or pasted text source before its columns are guessed. On a slow machine that request could leave first, name no column and fail with "column 'source' is not in the header" for a moment. The preview and the entries table now wait until the source reader is done (`status.reading`, `editor/reading-gate.js`); a saved graph still draws at once when it opens.
+
 ### Removed
 
 - GitNexus is no longer part of the project: its six skill files under `.claude/skills/`, the generated block and the tooling rule in `CLAUDE.md` and `AGENTS.md`, the `make gitnexus` and `make gitnexus-status` targets, the `.gitnexus` entries of the ignore and exclude lists, and its mentions in the README and `docs/`.

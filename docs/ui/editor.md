@@ -3,7 +3,11 @@
 Part of the [UI reference](../ui.md).
 
 `/graphs/new` and `/graphs/<id>/edit` share one page. The editor keeps the draft in a store and asks
-`POST /api/v1/preview` for a bundle 300 ms after the last change.
+`POST /api/v1/preview` for a bundle 300 ms after the last change. While the source reader is still
+working out how to read a text source it has not read yet (sample, format, column guess), the
+preview and the entries table wait for it (`status.reading`, `editor/reading-gate.js`): a draft
+sent before the guess would name no column and fail on a header other than `source,target,value`.
+A saved graph opens with its header read, so its first preview does not wait.
 
 Layout, top to bottom: the title row (the `h1` and, right after it, the gear `graph-settings-button`,
 then the page actions `view-graph` ("View graph", hidden until the graph is saved)); the chart row

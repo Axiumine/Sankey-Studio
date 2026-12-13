@@ -19,6 +19,8 @@
  *
  * A draft without input (empty paste, no file, no manual rows, no Mongo collection) is not sent:
  * the bundle is cleared and no error is shown, so the preview pane can show its empty state.
+ * While the source reader is guessing the columns of a text source (reading-gate.js) the request
+ * waits: it goes, with the draft of that moment, as soon as the reader is done.
  *
  * options: `{api, theme: () => "light"|"dark", debounceMs: 300, canPreview: (draft) => boolean}`.
  * Result: `{refresh({immediate}), dispose()}`. A theme change (core/theme.js) re-requests at once.
@@ -27,6 +29,7 @@
 import { api as defaultApi, isAbort } from "../core/api.js";
 import { debounce } from "../core/debounce.js";
 import { effectiveTheme, onThemeChange } from "../core/theme.js";
+import { isReading, onReadingDone } from "./reading-gate.js";
 
 /**
  * True when the draft's source has anything to draw from.
@@ -87,9 +90,11 @@ class Preview {
     this.sequence = 0;
     this.controller = null;
     this.working = false;
+    this.held = false;
     this.schedule = debounce(() => this.run(), options.debounceMs ?? 300);
     this.offStore = store.subscribe(() => this.touch(), { select: (state) => state.draft });
     this.offTheme = onThemeChange(() => this.refresh({ immediate: true }));
+    this.offReading = onReadingDone(store, () => this.release());
   }
 
   /** A draft change: the preview is now pending until its answer (or a clear) arrives. */
@@ -134,6 +139,10 @@ class Preview {
       return;
     }
     this.setWorking(true);
+    this.held = isReading(this.store);
+    if (this.held) {
+      return; // the source reader is about to change the draft: release() sends the preview
+    }
     this.controller = new AbortController();
     this.store.patch("status.previewing", true, { clean: true });
     try {
@@ -149,6 +158,13 @@ class Preview {
       if (!isAbort(error) && mine === this.sequence) {
         this.finish({ error: describe(error) });
       }
+    }
+  }
+
+  /** The source reader is done (reading-gate.js): the preview that waited for it goes now. */
+  release() {
+    if (this.held) {
+      this.refresh({ immediate: true });
     }
   }
 
@@ -171,8 +187,10 @@ class Preview {
     }
     this.schedule.cancel();
     this.setWorking(false);
+    this.held = false;
     this.offStore();
     this.offTheme();
+    this.offReading();
   }
 }
 
