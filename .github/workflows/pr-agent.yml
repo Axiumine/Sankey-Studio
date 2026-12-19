@@ -1,0 +1,24 @@
+name: PR-Agent
+
+on:
+  pull_request:
+    # Only pull requests that ask to merge into the main branch.
+    branches: [main, master]
+    types: [opened, reopened, ready_for_review, review_requested]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  pr-agent:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    # Axiumine/.github, branch ci/pr-agent
+    uses: Axiumine/.github/.github/workflows/pr-agent.yml@8fa0f3536b628dbf53bfe6c058d72647bbc3d1de
+    secrets:
+      PR_AGENT_API_BASE: ${{ secrets.PR_AGENT_API_BASE }}
+      PR_AGENT_API_KEY: ${{ secrets.PR_AGENT_API_KEY }}
+      PR_AGENT_CA_CERT: ${{ secrets.PR_AGENT_CA_CERT }}
