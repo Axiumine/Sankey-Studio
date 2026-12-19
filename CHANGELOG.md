@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `scripts/semgrep.sh` runs Semgrep 1.190.0 (was 1.178.0), pinned by the digest of the image, and runs the container as `0:0` where Docker runs without root (rootless): there the host's own uid is a sub-uid that cannot write `reports/semgrep.sarif`. On Docker with root the container still runs as the host user. `SEMGREP_DOCKER_USER=UID:GID` overrides the choice. The rule tests and the scan give the same findings with both versions.
 - `docs/release.md` says what to do when the TestPyPI install picks an unrelated package with the name of a dependency, and `docs/assurance-case.md` names both signed tags (`v0.1.0`, `v0.2.0`).
 
 ### Fixed

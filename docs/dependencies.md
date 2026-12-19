@@ -134,9 +134,11 @@ These are the rules the repository states.
   the ranges allow. The lock, and the Trivy scan of it, describe the environment the maintainer
   develops, tests and releases from.
 * **Outside PyPI.** The Docker images are named by tag in the scripts and not by digest:
-  `aquasec/trivy:0.75.0` (`scripts/trivy.sh`), `semgrep/semgrep:1.178.0` (`scripts/semgrep.sh`),
+  `aquasec/trivy:0.75.0` (`scripts/trivy.sh`),
   `jetbrains/qodana-python:2026.2` (`qodana.yaml` and `scripts/qodana.sh`) and `mongo:8`
-  (`docker-compose.yml`; this tag follows the 8.x line). The one exception is the MongoDB service
+  (`docker-compose.yml`; this tag follows the 8.x line). The exceptions are Semgrep, `semgrep/semgrep:1.190.0`
+  pinned by the digest of its multi-arch manifest in `scripts/semgrep.sh` (`docker buildx imagetools inspect
+  semgrep/semgrep:<version>`, the `Digest:` line), and the MongoDB service
   container of `ci-e2e.yml`, `mongo:8` pinned by digest (resolved on 2026-10-18, refreshed by hand), so
   the hosted job and `docker-compose.yml` can run different 8.x builds. A tag changes by editing the file. Nothing
   in the repository watches these images, and the gate stamps do not record which image ran
