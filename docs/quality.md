@@ -155,7 +155,10 @@ rendering) under `memray run`, prints `memray stats` and writes a flamegraph to
 
 * **Semgrep** (`make semgrep`, `make semgrep-test`) runs in Docker through `scripts/semgrep.sh`.
   Project rules live in `.semgrep/rules/`; registry packs are added unless `SEMGREP_OFFLINE=1`. It
-  scans `src` and `scripts`, writes `reports/semgrep.sarif` and prints a readable report. The rules:
+  scans `src` and `scripts`, writes `reports/semgrep.sarif` and prints a readable report. The container
+  runs as the user of the script, and as `0:0` where Docker runs without root (rootless), because there the
+  container's root is that user and any other number cannot write `reports/`; `SEMGREP_DOCKER_USER=UID:GID`
+  overrides it. The rules:
   no shell=True, no eval or exec, no OS command injection, no pickle or unsafe YAML; MongoDB writes
   only in the library store (graphs and collections) and the opt-in source write-back, all under `storage/`; no `$where`, `$function`, `$accumulator`, `$out` or `$merge` literals
   outside `mongo_safety.py`; no secrets in logs or exceptions; no outbound HTTP; no unsafe HTML
