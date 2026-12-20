@@ -5,24 +5,39 @@
 #
 #   SEMGREP_OFFLINE=1  project rules only (registry packs need network)
 #   SEMGREP_IMAGE=...  override the pinned image
+#   SEMGREP_DOCKER_USER=UID:GID  override the user of the container (see docker_user below)
 #   scripts/semgrep.sh --test   run the rule tests (.semgrep/rules/*.py|js|html)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IMAGE="${SEMGREP_IMAGE:-semgrep/semgrep:1.178.0}"
+IMAGE="${SEMGREP_IMAGE:-semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402}"
 mkdir -p reports
 
+# The user of the container: the host's own, so that reports/semgrep.sarif is theirs. Where Docker runs without
+# root (rootless), the container's root IS the host user and any other number is a sub-uid that cannot write the
+# mounted checkout ("PermissionError: Permission denied: 'semgrep.sarif'"), so it runs as 0:0 there. 0:0 is
+# only for a rootless daemon: on Docker with root it would leave root-owned files in the checkout.
+docker_user() {
+  if [ -n "${SEMGREP_DOCKER_USER:-}" ]; then
+    printf '%s' "$SEMGREP_DOCKER_USER"
+  elif docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q 'name=rootless'; then
+    printf '0:0'
+  else
+    printf '%s:%s' "$(id -u)" "$(id -g)"
+  fi
+}
+USER_SPEC="$(docker_user)"
+
 semgrep() {
-  docker run --rm --user "$(id -u):$(id -g)" \
+  docker run --rm --user "$USER_SPEC" \
     -e HOME=/tmp -e SEMGREP_SEND_METRICS=off \
     -v "$PWD:/src" -w /src \
     "$IMAGE" semgrep "$@"
 }
 
 if [ "${1:-}" = "--test" ]; then
-  exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SEMGREP_SEND_METRICS=off \
-    -v "$PWD:/src" -w /src "$IMAGE" \
-    semgrep --test --config .semgrep/rules .semgrep/rules --metrics=off --disable-version-check
+  semgrep --test --config .semgrep/rules .semgrep/rules --metrics=off --disable-version-check
+  exit
 fi
 
 configs=(--config .semgrep/rules)
