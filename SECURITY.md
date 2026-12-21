@@ -77,7 +77,7 @@ Out of scope:
 
 Hosted workflows run lint, strict typing, the code caps, the unit tests with the coverage gate, the memory
 budgets, the browser and real-MongoDB end-to-end tests, Semgrep and Trivy on every push to `main` and every pull
-request (mutation testing runs there only when started by hand); other workflows publish releases, run Trivy
+request (mutation testing runs there only when started by hand), on the maintainer's self-hosted runners; other workflows publish releases, run Trivy
 weekly, run CodeQL, run the OpenSSF Scorecard and fuzz the parsers. Nothing requires any of them to pass. The
 maintainer's git hooks run the full set of checks before a commit or push, and only they run Qodana and the
 replica-set tests:

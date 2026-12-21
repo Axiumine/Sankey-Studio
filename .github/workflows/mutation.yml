@@ -1,5 +1,5 @@
 # Mutation testing on demand (mutmut 3.x over src/sankey_studio, score of at least 95), the same
-# make targets as the `mutation` check of the release gate. It takes a long time on a hosted runner,
+# make targets as the `mutation` check of the release gate. It takes a long time,
 # so it has no schedule and never runs on a push or a pull request: start it by hand from the
 # Actions tab (workflow_dispatch). Nothing requires it. See ADR-48.
 name: mutation
@@ -12,7 +12,7 @@ permissions: {}
 jobs:
   mutation-test:
     name: mutation-test (mutmut, score of at least 95)
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 300
     permissions:
       contents: read
@@ -35,7 +35,7 @@ jobs:
       - name: Install the locked environment
         run: uv sync --all-extras --locked
 
-      - name: Mutate (one worker per vCPU of a public-repository runner)
+      - name: Mutate (four workers, the runner host is shared with other jobs)
         run: make mutate MUTATE_CHILDREN=4
 
       - name: Mutation score gate

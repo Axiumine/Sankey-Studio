@@ -237,8 +237,10 @@ Other weaknesses:
   requests and on demand; `mutation.yml` runs only on demand ([ADR-44](decisions.md#adr-44-a-hosted-ci-job-runs-the-unit-tests),
   [ADR-48](decisions.md#adr-48-hosted-ci-runs-the-browser-memory-and-mongodb-suites-and-the-scanners)). They use
   `permissions: {}` at the top, `contents: read` in each job, pinned actions, no secret and no cache, and none runs on
-  `pull_request_target`. A pull request therefore runs its own code on the runner with a read-only token. The
-  end-to-end job uses a MongoDB service container without authentication on the runner's loopback,
+  `pull_request_target`. They run on the maintainer's self-hosted runners ([ADR-49](decisions.md#adr-49-github-actions-jobs-run-on-the-maintainers-self-hosted-runners)),
+  so an approved pull request from a fork runs its own code on his machines, with a read-only token. The
+  runners are persistent; the containment is the runner host's, not this repository's. The
+  end-to-end job uses a MongoDB service container without authentication on a loopback port of the host,
   which holds only test data. Nothing requires any of them to pass.
 * **Build tools.** The build job does not use `uv.lock`: `hatchling` is a range in
   `pyproject.toml` (`>=1.27`), `twine` runs through `uvx`, and no `uv` version is pinned in the
@@ -282,7 +284,7 @@ Other weaknesses:
 * **No external audit is claimed**, and there is **no fuzzing**. The human review of the design and
   trust boundary is recorded only through its written result (see the Evidence index).
 * **Third-party code** is trusted: Chrome and kaleido (default flags), Plotly, FastAPI, pymongo, and in the
-  hosted jobs the Google Chrome and Docker of GitHub's runner image and the Docker images of the scanners and
+  GitHub Actions jobs the Google Chrome and Docker of the runner hosts and the Docker images of the scanners and
   of MongoDB.
   The scanners see known vulnerabilities only (Trivy: HIGH and CRITICAL with a fix), nothing else.
 * **Build tools** are not pinned (see Supply chain), so the release build depends on what

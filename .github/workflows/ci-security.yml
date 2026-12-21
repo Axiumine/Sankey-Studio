@@ -1,4 +1,4 @@
-# Hosted scanners through the scripts of the git hooks (`make semgrep-test semgrep trivy`, Docker
+# Scanners on the maintainer's self-hosted runners (ADR-49) through the scripts of the git hooks (`make semgrep-test semgrep trivy`, Docker
 # images pinned in the scripts): the project's Semgrep rules and registry packs on src and scripts,
 # and Trivy on uv.lock, secrets and misconfigurations. Findings fail the job and are kept as SARIF
 # artifacts; they are not sent to code scanning (CodeQL does that) and nothing requires the jobs.
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   semgrep:
     name: semgrep (rule tests, then scan)
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 25
     permissions:
       contents: read
@@ -49,7 +49,7 @@ jobs:
 
   trivy:
     name: trivy (dependencies, secrets, misconfigurations)
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
     permissions:
       contents: read

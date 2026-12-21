@@ -32,7 +32,17 @@ validator) are the code's answer to bad input and are not findings.
   hour every night (`batch`) and then prunes the corpus. The corpus is kept as a workflow artifact.
 * The image `.clusterfuzzlite/Dockerfile` installs Python 3.14 with uv, because the base image's
   Python 3.11 cannot parse the project. `build.sh` turns each entry point into a PyInstaller
-  one-file binary, so the runner image needs no Python of its own.
+  one-file binary, so the fuzzing runner image needs no Python of its own.
+
+### How it runs in GitHub Actions
+
+`cflite_pr.yml` and `cflite_batch.yml` run on the maintainer's self-hosted runners
+([ADR-49](decisions.md#adr-49-github-actions-jobs-run-on-the-maintainers-self-hosted-runners)). The
+ClusterFuzzLite actions are container actions that start Docker containers themselves, and the runner
+mounts `/var/run/docker.sock` into them. Under rootless Docker that is not the job's daemon, so the local
+action `.github/actions/rootless-docker-socket` runs first: it serves the rootless socket in
+`RUNNER_TEMP` and makes it the Docker context of the container actions. On a runner whose Docker runs
+with root it does nothing.
 
 ## Reproduce a finding
 

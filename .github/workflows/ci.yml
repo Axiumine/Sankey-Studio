@@ -1,4 +1,4 @@
-# Hosted tests, part 1: lint, strict types, code caps and the unit suite with its 100% line and
+# Tests in GitHub Actions on the maintainer's self-hosted runners (ADR-49), part 1: lint, strict types, code caps and the unit suite with its 100% line and
 # branch coverage gate (job test), and the memory budgets (job memory-test), through the same make
 # targets the git hooks use (docs/quality.md). The browser and MongoDB suites are in ci-e2e.yml,
 # Semgrep and Trivy in ci-security.yml, mutation testing (on demand) in mutation.yml. A skipped test fails
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   test:
     name: test
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
     permissions:
       contents: read
@@ -70,7 +70,7 @@ jobs:
 
   memory-test:
     name: memory-test
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
     permissions:
       contents: read
