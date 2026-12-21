@@ -2,9 +2,8 @@ name: PR-Agent
 
 on:
   pull_request:
-    # Only pull requests that ask to merge into the main branch.
-    branches: [main, master]
-    types: [opened, reopened, ready_for_review, review_requested]
+    # Every pull request, whatever branch it asks to merge into.
+    types: [opened, reopened, ready_for_review, review_requested, synchronize]
   issue_comment:
     types: [created]
 
@@ -17,7 +16,7 @@ jobs:
       issues: write
       pull-requests: write
     # Your fork's (or copy of) .github/workflows/pr-agent-review.yml (site.env: QODO_WORKFLOW), pinned to a commit.
-    uses: Axiumine/qodo-stack/.github/workflows/pr-agent-review.yml@e18574442d75db1aa57bcb0acc21cdb4fce7a012
+    uses: Axiumine/qodo-stack/.github/workflows/pr-agent-review.yml@b65120a03dd2761bf9986b628bb6207ca6683b4b
     secrets:
       PR_AGENT_API_BASE: ${{ secrets.PR_AGENT_API_BASE }}
       PR_AGENT_API_KEY: ${{ secrets.PR_AGENT_API_KEY }}
