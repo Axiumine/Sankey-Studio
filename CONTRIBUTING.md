@@ -53,7 +53,7 @@ The maintainer runs the slow gates (`cov`, `memray`, `e2e`, `security`, `mutatio
 before merging, so a pull request does not need to pass all of them before review, but it must not
 break `make lint typecheck caps` and its own tests. The hosted workflows run on every pull request: `make lint typecheck caps cov` and the memory budgets
 (`ci.yml`), the browser and real-MongoDB end-to-end tests (`ci-e2e.yml`) and Semgrep and Trivy
-(`ci-security.yml`). A first-time contributor's run waits for the maintainer's approval. A pull request need
+(`ci-security.yml`). They run on the maintainer's own runners, so the run of a pull request from a fork waits for the maintainer's approval. A pull request need
 not pass them all before review, and they are reports: nothing requires them.
 
 ## Rules for code

@@ -14,6 +14,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/cflite_pr.yml"
+      - ".github/actions/rootless-docker-socket/**"
 
 permissions: {}
 
@@ -24,12 +25,22 @@ concurrency:
 jobs:
   fuzz:
     name: Fuzz the parsers
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 60
     permissions:
       contents: read
       actions: read
     steps:
+      # Into a folder of its own, so the fuzzing actions find the workspace as they expect it.
+      - name: Check out the local actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .ci
+          persist-credentials: false
+
+      - name: Let the fuzzing containers reach a rootless Docker
+        uses: ./.ci/.github/actions/rootless-docker-socket
+
       - name: Build the fuzz targets
         id: build
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1

@@ -1,10 +1,10 @@
-# Hosted end-to-end tests through the make targets the git hooks use (docs/e2e.md):
+# End-to-end tests on the maintainer's self-hosted runners (ADR-49) through the make targets the git hooks use (docs/e2e.md):
 #  - e2e: the browser and HTTP suites against the app on a loopback port (mongomock), in the five
-#    shards of `make e2e`, one runner each. Chrome is the one preinstalled on the runner image
+#    shards of `make e2e`, one job each. Chrome is the one installed on the runner host
 #    (Playwright channel "chrome"), headless, started with --no-sandbox by the harness.
 #  - e2e-mongo: the same flows against a real MongoDB 8 (`make e2e-mongo`), as a service container
-#    on 127.0.0.1:27117, the port of docker-compose.yml. The replica-set suite (e2e-mongo-rs) is the
-#    maintainer's private LAN cluster and never runs here.
+#    on a free loopback port that Docker picks (several jobs can share one host). The replica-set suite
+#    (e2e-mongo-rs) is the maintainer's private LAN cluster and never runs here.
 # A skipped test fails a job, as in the hooks. Nothing requires these jobs to pass. See ADR-48.
 name: ci-e2e
 
@@ -24,7 +24,7 @@ concurrency:
 jobs:
   e2e:
     name: e2e (shard ${{ matrix.shard }} of 5)
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -60,16 +60,10 @@ jobs:
           }
           /opt/google/chrome/chrome --version
 
-      - name: Allow the private network namespace of scripts/netns.sh
-        # Ubuntu 24.04 lets an unprivileged process create a user namespace but takes its capabilities
-        # away (AppArmor), so `ip link set lo up` inside it fails and netns.sh falls back to the host
-        # network. The runner is a throw-away VM: the setting lasts until it is deleted. The last line
-        # shows the result: only `lo` means the namespace works, `eth0` and a note mean the fallback.
-        run: |
-          sysctl kernel.apparmor_restrict_unprivileged_userns || true
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 \
-            || echo "::warning::could not lift the user namespace restriction"
-          scripts/netns.sh ip -brief link
+      - name: The private network namespace of scripts/netns.sh
+        # Only `lo` in the output means the namespace works; other interfaces and a note mean that
+        # netns.sh fell back to the host network. The job changes nothing on the runner host.
+        run: scripts/netns.sh ip -brief link
 
       - name: End-to-end tests, one shard
         env:
@@ -101,7 +95,7 @@ jobs:
 
   e2e-mongo:
     name: e2e-mongo (real MongoDB 8)
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 25
     permissions:
       contents: read
@@ -109,7 +103,8 @@ jobs:
       mongo:
         # mongo:8 as pinned on 2026-10-18; refresh with: docker buildx imagetools inspect mongo:8
         image: mongo:8@sha256:0e900a3364da37b76d642b73b0bba56bd4c6c509ab470cf700436fd866bee3ff
-        ports: ["127.0.0.1:27117:27017"]
+        # No host port: the Docker daemon is shared by the runners of a host, so a fixed one would collide.
+        ports: ["127.0.0.1::27017"]
         # The runner waits for "healthy" before the first step. `mongosh --eval 1` fails while the
         # server does not accept connections.
         options: >-
@@ -133,11 +128,13 @@ jobs:
         run: uv sync --all-extras --locked
 
       - name: The server answers a ping from the host
-        run: uv run python scripts/mongo_wait.py --uri mongodb://127.0.0.1:27117 --timeout 60
+        env:
+          SANKEY_TEST_MONGO_URI: mongodb://127.0.0.1:${{ job.services.mongo.ports['27017'] }}
+        run: uv run python scripts/mongo_wait.py --uri "${SANKEY_TEST_MONGO_URI}" --timeout 60
 
       - name: Real-MongoDB flows, then the mongo-marked unit tests
         env:
-          SANKEY_TEST_MONGO_URI: mongodb://127.0.0.1:27117
+          SANKEY_TEST_MONGO_URI: mongodb://127.0.0.1:${{ job.services.mongo.ports['27017'] }}
         run: make e2e-mongo JUNIT=reports/junit/mongo.xml
 
       - name: No test was skipped
@@ -156,4 +153,7 @@ jobs:
 
       - name: Log of the MongoDB container
         if: failure()
-        run: docker ps -a -q | xargs -r -n1 docker logs --tail 80
+        # Only this job's container: the daemon also holds the containers of other jobs.
+        env:
+          MONGO_ID: ${{ job.services.mongo.id }}
+        run: docker logs --tail 80 "${MONGO_ID}"

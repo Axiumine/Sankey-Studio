@@ -6,6 +6,10 @@ and then to PyPI with trusted publishing (OIDC): there is no PyPI token in the r
 GitHub settings ([ADR-39](decisions.md#adr-39-releases-are-published-to-pypi-from-a-tag)). The
 workflow runs no tests: the git hooks ran them before the tag was pushed.
 
+The `build` job runs on a self-hosted runner. The two upload jobs run on GitHub's `ubuntu-24.04`,
+because `pypa/gh-action-pypi-publish` supports only GitHub's runners
+([ADR-49](decisions.md#adr-49-github-actions-jobs-run-on-the-maintainers-self-hosted-runners)).
+
 Package name: `sankey-studio` (<https://pypi.org/project/sankey-studio/>).
 
 ## One-time setup

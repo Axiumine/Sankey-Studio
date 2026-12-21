@@ -58,7 +58,7 @@ The published wheel declares exactly these ten, as lower bounds. The rest:
   Chromium is needed for image export and is installed by the user (`uv run plotly_get_chrome` can
   fetch one, see [README.md](../README.md#run-from-a-checkout)). `node` runs the `.mjs` scripts that
   test the frontend; there is no `package.json`, no npm package and no JavaScript build step. The hosted
-  browser jobs use the Google Chrome that GitHub's runner image carries; it is neither installed nor
+  browser jobs use the Google Chrome of the runner host; it is neither installed nor
   pinned by the repository.
   The scanners and the project MongoDB run as Docker images (the hosted jobs use them too, and a
   MongoDB service container), and the workflows use GitHub Actions; both are covered below.
@@ -197,7 +197,7 @@ pushes.
 
 ### Weekly Trivy job
 
-`.github/workflows/trivy-weekly.yml` runs `scripts/trivy.sh` on a GitHub runner every Monday (05:23 UTC)
+`.github/workflows/trivy-weekly.yml` runs `scripts/trivy.sh` on a self-hosted runner every Monday (05:23 UTC)
 and on demand (`workflow_dispatch`): the same `trivy.yaml`, the same pinned image and the same
 `.trivyignore` as the push gate, so it has the same limits (HIGH and CRITICAL findings that have a fix,
 the runtime packages only, no licence detection for uv). It scans `main` and needs no secret: the top-level
@@ -352,7 +352,7 @@ without uploading with the commands in [release.md](release.md#checking-a-build-
 
 ## The workflows' own dependencies
 
-There are ten workflows and one local composite action. `cflite_pr.yml` and `cflite_batch.yml` run the fuzz targets
+There are ten workflows and two local composite actions. `cflite_pr.yml` and `cflite_batch.yml` run the fuzz targets
 ([ADR-47](decisions.md#adr-47-fuzzing-runs-in-clusterfuzzlite-from-testsfuzz)). `.github/workflows/release.yml` runs on a push of a `v*` tag
 ([ADR-39](decisions.md#adr-39-releases-are-published-to-pypi-from-a-tag)); `trivy-weekly.yml` and
 `scorecard.yml` run on a schedule, and the Scorecard also on a push to `main`
@@ -363,7 +363,8 @@ Four more run the checks of the hooks hosted ([ADR-44](decisions.md#adr-44-a-hos
 [quality.md](quality.md#hosted-ci)): `ci.yml` (lint, types, caps, unit tests, memory budgets), `ci-e2e.yml` (browser
 and real-MongoDB end-to-end tests) and `ci-security.yml` (Semgrep and Trivy) run on a push to `main`, on pull
 requests and on demand, and `mutation.yml` runs only on demand. The local action
-`.github/actions/no-skipped-tests` is part of the repository and needs no pin.
+`.github/actions/no-skipped-tests` is part of the repository and needs no pin, like
+`.github/actions/rootless-docker-socket`.
 
 * **Actions are pinned to full commit SHAs**, with the version in a trailing comment:
   `actions/checkout`, `astral-sh/setup-uv`, `actions/setup-node`, `actions/upload-artifact`, `actions/download-artifact`,
@@ -388,15 +389,15 @@ requests and on demand, and `mutation.yml` runs only on demand. The local action
   `permissions: {}`; the Trivy job has `contents: read` only, like every job of `ci.yml`, `ci-e2e.yml`,
   `ci-security.yml` and `mutation.yml`, and the Scorecard job adds `actions: read`,
   `security-events: write` and `id-token: write` to upload its report and publish its result.
-* **The hosted test jobs fetch unpinned things too.** The runner image (`ubuntu-24.04` as GitHub keeps it)
-  supplies Google Chrome and Docker; `setup-node` is given the major version 22 only, and `setup-uv` no uv
+* **The hosted test jobs fetch unpinned things too.** The self-hosted runner hosts supply Google Chrome and
+  Docker; `setup-node` is given the major version 22 only, and `setup-uv` no uv
   version. The `semgrep`, `trivy` and `e2e-mongo` jobs pull Docker images without logging in (the scanners
   by the tag in their scripts, MongoDB by digest), and Semgrep fetches its registry rule packs and Trivy
   its database when they run. `uv sync --all-extras --locked` installs from `uv.lock` and fails if the lock
   is out of date. No cache is used.
 * **Tools the build job fetches are not pinned.** `uv build` resolves `hatchling` at build time.
   `uvx twine check --strict` takes the current twine. The workflow sets no uv version for
-  `setup-uv`, uses the `ubuntu-24.04` runner image as GitHub keeps it, and names only `--python
+  `setup-uv`, builds on a self-hosted runner and uploads from GitHub's `ubuntu-24.04` image (ADR-49), and names only `--python
   3.14` (no patch version) for the wheel smoke test. That smoke test
   (`uv tool run --from ./dist/*.whl ...`) installs the wheel's dependencies from their ranges, as a
   user's install would, and not from `uv.lock`. So the repository does not claim that a rebuild

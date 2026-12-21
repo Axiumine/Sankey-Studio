@@ -1,0 +1,35 @@
+# A Docker container action gets "-v /var/run/docker.sock:/var/run/docker.sock" from the runner, whatever
+# daemon the runner itself talks to. On the self-hosted runners Docker is rootless: that path is the
+# socket of the root daemon, which a job may not open, so a container action that runs Docker itself
+# (ClusterFuzzLite) fails. This action serves the rootless socket inside RUNNER_TEMP, which the runner
+# mounts into every container action as /github/runner_temp, and makes it the current Docker context of
+# the container actions of the job (their HOME is RUNNER_TEMP/_github_home). Where Docker runs with
+# root, /var/run/docker.sock already works and nothing is done. See docs/fuzzing.md.
+name: Rootless Docker socket for container actions
+description: Let the Docker container actions of this job reach a rootless Docker daemon.
+
+runs:
+  using: composite
+  steps:
+    - name: Serve the rootless socket to the container actions
+      shell: bash
+      run: |
+        options="$(docker info --format '{{.SecurityOptions}}')"
+        if [[ "${options}" != *name=rootless* ]]; then
+          echo "Docker does not run rootless: /var/run/docker.sock works as it is"
+          exit 0
+        fi
+        daemon="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}"
+        socket="${RUNNER_TEMP}/docker-actions.sock"
+        rm -f "${socket:?}"
+        nohup python3 -I "${GITHUB_ACTION_PATH}/socket_proxy.py" "${socket}" "${daemon#unix://}" \
+          > "${RUNNER_TEMP}/docker-actions.log" 2>&1 &
+        for _ in $(seq 1 100); do
+          [ -S "${socket}" ] && break
+          sleep 0.1
+        done
+        DOCKER_HOST="unix://${socket}" docker version --format 'proxy answers, server {{.Server.Version}}'
+        export DOCKER_CONFIG="${RUNNER_TEMP}/_github_home/.docker"
+        mkdir -p "${DOCKER_CONFIG}"
+        docker context create runner-rootless --docker host=unix:///github/runner_temp/docker-actions.sock
+        docker context use runner-rootless

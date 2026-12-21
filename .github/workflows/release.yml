@@ -13,9 +13,12 @@ permissions: {}
 jobs:
   build:
     name: Build and check the distribution
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     permissions:
       contents: read
+    env:
+      # The runner is not thrown away after a job: nothing an earlier job cached goes into a release.
+      UV_NO_CACHE: "1"
     steps:
       - name: Check out the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,6 +56,8 @@ jobs:
   testpypi:
     name: Upload to TestPyPI
     needs: build
+    # The two upload jobs stay on GitHub runners (ADR-49): pypa/gh-action-pypi-publish supports only
+    # those, self-hosted runners are "best effort" in its README.
     runs-on: ubuntu-24.04
     environment:
       name: testpypi

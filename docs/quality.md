@@ -262,7 +262,8 @@ formatter) has Atheris fuzz targets in `tests/fuzz` ([ADR-47](decisions.md#adr-4
 
 ## Hosted CI
 
-Four workflows and one local composite action run the checks of the hooks on GitHub's runners
+Four workflows and one local composite action run the checks of the hooks in GitHub Actions, on the
+maintainer's self-hosted runners ([ADR-49](decisions.md#adr-49-github-actions-jobs-run-on-the-maintainers-self-hosted-runners)),
 ([ADR-44](decisions.md#adr-44-a-hosted-ci-job-runs-the-unit-tests),
 [ADR-48](decisions.md#adr-48-hosted-ci-runs-the-browser-memory-and-mongodb-suites-and-the-scanners)). They
 call the same `make` targets as the hooks, so a rule has one definition. `ci.yml`, `ci-e2e.yml` and
@@ -276,7 +277,7 @@ cancels the older one; a run on `main` is never cancelled.
 | `ci.yml` | `test` | `make lint typecheck caps`, then `make cov` (the unit suite with the 100% line and branch gate), after installing Node 22 for the tests of the frontend modules | `fast`, `cov` |
 | `ci.yml` | `memory-test` | `make memray` | `memray` |
 | `ci-e2e.yml` | `e2e (shard N of 5)` | `make e2e-shard-N E2E_SHARDS=5`, five jobs, one shard each, `fail-fast` off | `e2e` |
-| `ci-e2e.yml` | `e2e-mongo` | `make e2e-mongo` against a `mongo:8` service container on `127.0.0.1:27117` | `e2e-mongo` |
+| `ci-e2e.yml` | `e2e-mongo` | `make e2e-mongo` against a `mongo:8` service container on a free loopback port | `e2e-mongo` |
 | `ci-security.yml` | `semgrep` | `make semgrep-test`, then `make semgrep` | `security` |
 | `ci-security.yml` | `trivy` | `make trivy` | `security` |
 | `mutation.yml` | `mutation-test` | `make mutate MUTATE_CHILDREN=4`, then `make mutate-gate`; 300 minute cap | `mutation` |
@@ -288,19 +289,18 @@ Actions tab.
 
 * **Unit job.** `test` is the job of ADR-44. The two nested-JSON tests run the decoder in a 1 MiB-stack
   thread (`in_small_stack` in `tests/sources/text_support.py`), because Python's recursion guard follows
-  the stack of the host and a hosted runner has a larger one. The wall-clock bounds of a few graph tests
-  are four times wider when `CI` is set (`TIME_FACTOR` in `tests/graph_support.py`), because a hosted
-  runner is slower than the maintainer's machine. It has no `paths` filter: a pull request that changes
+  the stack of the host and a runner may have a larger one. The wall-clock bounds of a few graph tests
+  are four times wider when `CI` is set (`TIME_FACTOR` in `tests/graph_support.py`), because a runner
+  may be slower than the maintainer's terminal or busy with other jobs. It has no `paths` filter: a pull request that changes
   only documents still gets a successful run, which the Scorecard CI-Tests check needs (ADR-44).
-* **Browser and Chrome.** The `e2e` jobs use the Google Chrome of the runner image at
+* **Browser and Chrome.** The `e2e` jobs use the Google Chrome of the runner host at
   `/opt/google/chrome/chrome` through Playwright's `chrome` channel, headless and `--no-sandbox` as the
   harness always starts it. The jobs do not run `playwright install`. A step prints the Chrome version and
-  fails with a clear message when the path is missing. The runner image, and so the Chrome version, is not
-  pinned. A step lifts the AppArmor limit on user namespaces on the throw-away runner and prints the
-  result of `scripts/netns.sh`; the notes are in [e2e.md](e2e.md#how-to-run) ("Network") and
+  fails with a clear message when the path is missing. The Chrome version is that of the host. A step
+  prints the result of `scripts/netns.sh`; the notes are in [e2e.md](e2e.md#how-to-run) ("Network") and
   [e2e.md](e2e.md#hosted-ci).
 * **MongoDB.** The service container is `mongo:8` pinned by digest (refresh it with
-  `docker buildx imagetools inspect mongo:8`), published on `127.0.0.1:27117` like `docker-compose.yml`,
+  `docker buildx imagetools inspect mongo:8`), published on a free loopback port that Docker picks,
   without authentication, and held to a health check the runner waits for. Only the `mongo` marker runs.
 * **Scanners.** `ci-security.yml` calls the scripts of the hooks, which run pinned Docker images. The
   SARIF files (`semgrep-sarif`, `trivy-sarif`) are kept as artifacts for 14 days and are not uploaded to
@@ -315,12 +315,12 @@ Actions tab.
   seconds to 5 minutes 15 seconds (the five side by side), `e2e-mongo` about 1 minute 33 seconds,
   `semgrep` 56 to 57 seconds, `trivy` 19 to 25 seconds, and the ClusterFuzzLite pull request job 4 minutes
   16 seconds (failed on a finding) and 10 minutes 8 seconds (passed; it includes the image build and the
-  7 minutes of fuzzing). Mutation testing has never run hosted; expect 60 to 120 minutes on 4 vCPUs
-  (about 19 minutes locally with 8 workers), an estimate.
+  7 minutes of fuzzing). These figures are from GitHub's runners, before ADR-49.
+  Mutation testing takes about 19 minutes locally with 8 workers; the workflow uses 4.
 * **Not a gate.** Nothing requires any job to pass: a required status check would stop the maintainer's
   direct pushes (ADR-43). A job reports, and a red job is read and fixed, not bypassed. A job can also
   fail with no code change, for a new advisory (Trivy), a changed rule (Semgrep), a new Chrome in the
-  runner image or a registry outage. The first run of a new workflow is its first real test.
+  runner host or a registry outage. The first run of a new workflow is its first real test.
 
 ### The no-skipped-test action
 
