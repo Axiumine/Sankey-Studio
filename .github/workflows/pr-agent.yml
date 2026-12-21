@@ -16,8 +16,8 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
-    # Axiumine/.github, branch ci/pr-agent
-    uses: Axiumine/.github/.github/workflows/pr-agent.yml@045e0179f2194b5aeb6ca3441ce9c8080836e129
+    # Your fork's (or copy of) .github/workflows/pr-agent-review.yml (site.env: QODO_WORKFLOW), pinned to a commit.
+    uses: Axiumine/qodo-stack/.github/workflows/pr-agent-review.yml@e18574442d75db1aa57bcb0acc21cdb4fce7a012
     secrets:
       PR_AGENT_API_BASE: ${{ secrets.PR_AGENT_API_BASE }}
       PR_AGENT_API_KEY: ${{ secrets.PR_AGENT_API_KEY }}
