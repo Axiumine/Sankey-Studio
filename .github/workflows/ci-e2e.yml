@@ -25,9 +25,9 @@ concurrency:
 jobs:
   e2e:
     name: e2e (shard ${{ matrix.shard }} of 5)
-    # cla-ci: only the runners that have Google Chrome, which the Playwright channel needs.
+    # The Playwright "chrome" channel needs Google Chrome, installed on the runner hosts.
     # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
-    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","cla-ci"]') }}
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -99,7 +99,7 @@ jobs:
   e2e-mongo:
     name: e2e-mongo (real MongoDB 8)
     # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
-    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","cla-ci"]') }}
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -167,8 +167,9 @@ jobs:
 
   e2e-mongo-rs:
     name: e2e-mongo-rs (three-member replica set)
+    needs: e2e-mongo
     # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
-    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","cla-ci"]') }}
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 25
     permissions:
       contents: read
