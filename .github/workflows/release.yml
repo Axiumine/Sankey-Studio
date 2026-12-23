@@ -13,7 +13,7 @@ permissions: {}
 jobs:
   build:
     name: Build and check the distribution
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, Linux, X64, cla-ci]
     permissions:
       contents: read
     env:
