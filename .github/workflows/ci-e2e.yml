@@ -191,21 +191,29 @@ jobs:
       - name: Install the locked environment
         run: uv sync --all-extras --locked
 
-      # Host network: the members and the test process must reach each other under the same
-      # 127.0.0.1:port names, which the set hands to the driver.
+      # One container runs the three members: they reach each other on 127.0.0.1:port inside it, and the
+      # test process reaches them under the same names through the published ports, which the set hands to
+      # the driver. (Not --network host: under rootless Docker mongod cannot start there.)
       - name: Start the replica set on free loopback ports
         run: |
           read -r -a ports <<<"$(python3 -c 'import socket
           socks = [socket.socket() for _ in range(3)]
           for s in socks: s.bind(("127.0.0.1", 0))
           print(*[s.getsockname()[1] for s in socks])')"
+          publish=()
           members=""
           for i in 0 1 2; do
-            docker run -d --name "${RS_NAME}-$i" --network host -e GLIBC_TUNABLES=glibc.pthread.rseq=1 \
-              "${MONGO_IMAGE}" --replSet rs0 --bind_ip 127.0.0.1 --port "${ports[$i]}"
+            publish+=(-p "127.0.0.1:${ports[$i]}:${ports[$i]}")
             members+="{_id:$i,host:'127.0.0.1:${ports[$i]}'},"
           done
-          shell() { docker exec "${RS_NAME}-0" mongosh --port "${ports[0]}" --quiet --eval "$1"; }
+          docker run -d --name "${RS_NAME}" "${publish[@]}" -e GLIBC_TUNABLES=glibc.pthread.rseq=1 "${MONGO_IMAGE}" bash -c '
+            for port in "$@"; do
+              mkdir -p "/data/rs/$port"
+              mongod --replSet rs0 --bind_ip_all --port "$port" --dbpath "/data/rs/$port" \
+                --wiredTigerCacheSizeGB 0.5 --fork --logpath "/data/rs/$port.log" >/dev/null || exit 1
+            done
+            exec tail -n +1 -F /data/rs/*.log' rs "${ports[@]}"
+          shell() { docker exec "${RS_NAME}" mongosh --port "${ports[0]}" --quiet --eval "$1"; }
           for _ in $(seq 60); do shell 1 >/dev/null 2>&1 && break; sleep 1; done
           shell "rs.initiate({_id:'rs0',members:[${members%,}]})"
           ready="rs.status().members.filter(m => m.stateStr === 'PRIMARY' || m.stateStr === 'SECONDARY').length"
@@ -235,9 +243,8 @@ jobs:
 
       - name: Server logs of a failed run
         if: failure()
-        run: |
-          for i in 0 1 2; do docker logs --tail 80 "${RS_NAME}-$i" || true; done
+        run: docker logs --tail 120 "${RS_NAME}" || true
 
       - name: Remove the replica set
         if: always()
-        run: docker rm -f -v "${RS_NAME}-0" "${RS_NAME}-1" "${RS_NAME}-2" >/dev/null 2>&1 || true
+        run: docker rm -f -v "${RS_NAME}" >/dev/null 2>&1 || true
