@@ -217,7 +217,8 @@ jobs:
           shell() { docker exec "${RS_NAME}" mongosh --port "${ports[0]}" --quiet --eval "$1"; }
           for _ in $(seq 60); do shell 1 >/dev/null 2>&1 && break; sleep 1; done
           shell "rs.initiate({_id:'rs0',members:[${members%,}]})"
-          ready="rs.status().members.filter(m => m.stateStr === 'PRIMARY' || m.stateStr === 'SECONDARY').length"
+          # Three SECONDARY members are not a ready set: the election can still be running. Count 0 until one is PRIMARY.
+          ready="(s => s.includes('PRIMARY') ? s.filter(x => x === 'PRIMARY' || x === 'SECONDARY').length : 0)(rs.status().members.map(m => m.stateStr))"
           for _ in $(seq 90); do
             [ "$(shell "${ready}" 2>/dev/null)" = 3 ] && break
             sleep 1
