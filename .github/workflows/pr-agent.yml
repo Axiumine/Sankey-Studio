@@ -15,8 +15,8 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
-    # Your fork's (or copy of) .github/workflows/pr-agent-review.yml (site.env: QODO_WORKFLOW), pinned to a commit.
-    uses: Axiumine/qodo-stack/.github/workflows/pr-agent-review.yml@b65120a03dd2761bf9986b628bb6207ca6683b4b
+    # Your fork's (or copy of) .github/workflows/pr-agent-review.yml (site.env: QODO_WORKFLOW), at a protected version tag or a commit.
+    uses: Axiumine/qodo-stack/.github/workflows/pr-agent-review.yml@v1
     secrets:
       PR_AGENT_API_BASE: ${{ secrets.PR_AGENT_API_BASE }}
       PR_AGENT_API_KEY: ${{ secrets.PR_AGENT_API_KEY }}
