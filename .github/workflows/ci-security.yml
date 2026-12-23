@@ -22,7 +22,8 @@ concurrency:
 jobs:
   semgrep:
     name: semgrep (rule tests, then scan)
-    runs-on: [self-hosted, Linux, X64]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -49,7 +50,8 @@ jobs:
 
   trivy:
     name: trivy (dependencies, secrets, misconfigurations)
-    runs-on: [self-hosted, Linux, X64]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 20
     permissions:
       contents: read
