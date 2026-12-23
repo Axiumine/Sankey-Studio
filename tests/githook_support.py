@@ -277,7 +277,11 @@ def make_rig(tmp_path: Path, environ: Mapping[str, str] | None = None) -> Rig:
     commit_file(root, "a.txt", "one\n", "chore: first commit")
     repo = Repo.discover(root, git_env())
     runner, out, clock, judge = FakeRunner(), io.StringIO(), Clock(), Judge()
-    env = dict(environ) if environ is not None else {"PATH": "/usr/bin:/bin"}
+    # The push tests drive the engine through every tier: the light default has its own tests.
+    env = {
+        "SANKEY_GATE_FULL": "1",
+        **(environ if environ is not None else {"PATH": "/usr/bin:/bin"}),
+    }
     gate = Gate(
         repo,
         runner,

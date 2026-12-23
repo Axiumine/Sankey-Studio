@@ -25,10 +25,10 @@ what only a running server and a real browser decide: the headers on the wire, t
 CSRF guards, downloads, images drawn by Chrome, lazy chart drawing, the Content-Security-Policy, theme
 paint, keyboard use and layout. The e2e suite covers those. It is not measured for coverage and not
 mutated (`make cov` and `make mutate` leave it out), and it is part of `make ci` and `make full`
-through `make e2e`. It is also the `e2e` check of the `pre-push` hook, which runs it before every
-push that has no stamp for the pushed tree ([quality.md](quality.md#git-hooks)). `make e2e-mongo` is
-not part of `make check`, `make ci` or `make full`, which must pass without any database; the
-`pre-push` hook runs it only for `main` and tags, against its own Mongo. The hosted workflow
+through `make e2e`. It is also the `e2e` check of a full `pre-push` (`SANKEY_GATE_FULL=1`), which runs
+it before every push that has no stamp for the pushed tree ([quality.md](quality.md#git-hooks)).
+`make e2e-mongo` is not part of `make check`, `make ci` or `make full`, which must pass without any
+database; a full `pre-push` runs it only for `main` and tags, against its own Mongo. The hosted workflow
 `ci-e2e.yml` runs both too (see [Hosted CI](#hosted-ci)).
 
 The suite has roughly 1,260 tests (`uv run pytest -m e2e tests/e2e --collect-only -q | tail -1`); about
@@ -100,8 +100,8 @@ system Chrome first (Playwright channel `chrome`) and then the Chromium that Pla
 (`uv run playwright install chromium`). Without either, every test that needs a browser is skipped with
 the reason, and the HTTP tests still run. The tests that draw SVG or PNG on the server also need Chrome
 for kaleido (`uv run plotly_get_chrome`, see the README) and skip when the server answers 501. Those
-skips are a convenience for a developer who runs one file; the `pre-push` hook reads the JUnit report
-of `make e2e` and fails on any skipped test, so a push from a machine without a working browser is
+skips are a convenience for a developer who runs one file; the gate and the hosted job read the JUnit
+report of `make e2e` and fail on any skipped test, so a run on a machine without a working browser is
 refused instead of passing on HTTP tests alone.
 
 ```bash
@@ -223,7 +223,7 @@ make mongo-down
   the server did not answer: <error type>`. `make e2e-mongo` runs two pytest processes, without
   shards: `-m "e2e and mongo"` (the flows above, which keep a Playwright loop alive for the whole
   session), then `-m "mongo and not e2e"` (the 8 mongo-marked unit tests, which skip in `make cov`).
-* **In the pre-push hook.** The `e2e-mongo` check (pushes of `main` and tags) needs no setup. It
+* **In the pre-push hook.** The `e2e-mongo` check (full pushes of `main` and tags) needs no setup. It
   pings `127.0.0.1:27117`; if nothing answers and `make mongo-absent` confirms that Docker lists no
   project container, it runs `make mongo-up`, waits up to 60 s, runs `make e2e-mongo` with
   `SANKEY_TEST_MONGO_URI=mongodb://127.0.0.1:27117`, and runs `make mongo-down` afterwards only when
@@ -270,9 +270,10 @@ SANKEY_TEST_MONGO_RS_URI='mongodb://user:pw@h1:27017,h2:27017,h3:27017/sankey_te
   `admin`, `local` and `config` are refused.
 * **Marker `mongo_rs`**, not `mongo`: `cov`, `e2e` and `e2e-mongo` never select it (they need no
   machine on your LAN). Only `make e2e-mongo-rs` does, and so does the `e2e-mongo-rs` check of the
-  release gate (pre-push of `main` and tags, `make gate-release`). Without the variable a test
+  release gate (full pre-push of `main` and tags, `make gate-release`); the hosted job runs it against
+  a three-member set of its own. Without the variable a test
   skips with the reason, and in the gate a skip fails the check; with it set and nothing answering
-  the test fails. So a push of `main` or a tag needs the cluster reachable and its database empty.
+  the test fails. So a full push of `main` or a tag needs the cluster reachable and its database empty.
 * **No failover test.** The suite never steps a member down or changes the set.
 
 ## Harness reference
@@ -553,7 +554,7 @@ def test_a_remote_server_is_read_only(make_server: ServerFactory, open_page: Pag
 
 `make e2e` should finish in under 3 minutes on a development machine. The suite is waiting-bound (Chrome,
 HTTP round trips), so five shards share the machine without getting in each other's way; one process
-needs about 5 minutes (see the Makefile). The `pre-push` hook runs `make e2e` as the `e2e` check of
+needs about 5 minutes (see the Makefile). A full `pre-push` runs `make e2e` as the `e2e` check of
 every push without a stamp for the pushed tree, after `cov` and `memray`; it prints the time as
 `gate: e2e: ok in <seconds>s` and keeps it in the stamp, so the figure above is checked against real
 runs. `make e2e-mongo` has no documented budget yet; the first `main` or tag push measures it. The

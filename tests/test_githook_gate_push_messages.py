@@ -157,7 +157,7 @@ def bad_stamped_push(rig: Rig) -> tuple[str, str]:
 def test_a_dry_run_cannot_get_a_refused_message_past_the_hook(rig: Rig, via: str) -> None:
     text, sha = bad_stamped_push(rig)
     if via == "environment":
-        rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
+        rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
     else:
         rig.gate.git_dry_run = lambda: True
     assert go(rig, text) == 1
@@ -175,7 +175,7 @@ def test_a_dry_run_with_a_refused_message_still_prints_the_plan_and_the_pending_
     track_origin(rig)
     rig.git("checkout", "-q", "-b", "feature")
     sha = commit_file(rig.root, "f.txt", "f\n", "bad subject")
-    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, push_line("refs/heads/feature", sha, "refs/heads/feature")) == 1
     lines = lines_of(rig)
     assert lines[0] == "plan: commit messages of 1 new commit(s) are checked"
@@ -190,7 +190,7 @@ def test_a_dry_run_with_good_messages_and_every_stamp_passes_after_judging_the_m
     track_origin(rig)
     text = branch_push(rig)
     rig.stamp_all(PUSH_TIER, rig.tree())
-    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, text) == 0
     assert rig.judge.seen == ["feat: feature work"]
 

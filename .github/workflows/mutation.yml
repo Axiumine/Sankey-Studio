@@ -1,18 +1,26 @@
-# Mutation testing on demand (mutmut 3.x over src/sankey_studio, score of at least 95), the same
-# make targets as the `mutation` check of the release gate. It takes a long time,
-# so it has no schedule and never runs on a push or a pull request: start it by hand from the
-# Actions tab (workflow_dispatch). Nothing requires it. See ADR-48.
+# Mutation testing (mutmut 3.x over src/sankey_studio, score of at least 95), the same make targets
+# as the `mutation` check of the release gate. It takes a long time: it runs on pull requests that
+# change the code, the tests or the dependencies, and by hand from the Actions tab
+# (workflow_dispatch). Nothing requires it. See ADR-48.
 name: mutation
 
 on:
+  pull_request:
+    branches: ["main"]
+    paths: ["src/**", "tests/**", "pyproject.toml", "uv.lock", "Makefile", "scripts/mutation_gate.py"]
   workflow_dispatch:
 
 permissions: {}
 
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   mutation-test:
     name: mutation-test (mutmut, score of at least 95)
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","cla-ci"]') }}
     timeout-minutes: 300
     permissions:
       contents: read

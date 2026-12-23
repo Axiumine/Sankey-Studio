@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Giovanni Manzoni
 """The pre-push flow: messages of new commits, stamps per pushed tree, inline runs of the rest.
 
-For every pushed ref that is not a deletion the required checks come from the REMOTE ref name
+For every pushed ref that is not a deletion the required checks are the ``commit`` tier, or with
+``SANKEY_GATE_FULL=1`` the tier of the REMOTE ref name
 (``scripts/githook_plan.py``). Each check is looked up by the tree of the pushed commit (an
 annotated tag is peeled). Missing checks run here, one at a time, but only when the working tree
 is exactly the pushed commit: HEAD's tree equals the pushed tree and
@@ -59,7 +60,7 @@ class Job:
 
 def plan_trees(gate: Gate, text: str) -> list[Planned]:
     """Parse the hook's stdin and attach each non-delete ref's tree."""
-    plans = plan_push(parse_push_lines(text))
+    plans = plan_push(parse_push_lines(text), full=gate.full_push)
     return [Planned(p, gate.repo.commit_tree(p.ref.local_sha)) for p in plans]
 
 

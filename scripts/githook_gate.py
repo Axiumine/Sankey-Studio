@@ -8,7 +8,7 @@ Commands:
 
 * ``pre-commit`` / ``pre-merge-commit``  run the ``fast`` check on the index tree
 * ``pre-push [remote [url]]``  read git's ref lines on stdin; check the commit messages of the new
-  commits, then run every check without a stamp for the pushed trees (see githook_push.py)
+  commits, then run the ``fast`` check on the pushed trees that lack its stamp (see githook_push.py)
 * ``run <check|tier>... [--force]``  run those checks on HEAD's tree (what ``make gate-*`` calls)
 * ``plan <check|tier|pre-commit|pre-merge-commit|pre-push [remote]>``  print what would run
 * ``hooks-check``  verify core.hooksPath and the hook file modes
@@ -18,7 +18,9 @@ git call or an OS error on the stamp, log or lock files is a refusal: ``gate: re
 2 bad arguments; 128 + N a signal stopped the run. Any other failure of the gate itself (an
 uncaught exception) also exits non-zero, so a hook can never pass by crashing.
 
-Environment: ``SANKEY_GATE_DRY_RUN=1`` prints the plan and runs nothing; the exit status is then
+Environment: ``SANKEY_GATE_FULL=1`` makes ``pre-push`` run the whole tier of each pushed ref (the
+suites, scanners, coverage and mutation that CI otherwise runs).
+``SANKEY_GATE_DRY_RUN=1`` prints the plan and runs nothing; the exit status is then
 0 only when nothing would have to run, so it cannot be used to get past a hook. A ``pre-push``
 that ``git push --dry-run`` (or ``-n``) started behaves the same way; the gate finds out from the
 command lines of its ancestors (see githook_parent.py).

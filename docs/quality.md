@@ -1,7 +1,7 @@
 # Quality gates
 
-Every change must pass these gates. They are all `make` targets, and the git hooks run them (see
-[Git hooks](#git-hooks)): a commit runs the fast ones, a push runs the rest. When a rule here and a
+Every change must pass these gates. They are all `make` targets. The git hooks run the fast ones (see
+[Git hooks](#git-hooks)); the hosted workflows run the rest on every pull request. When a rule here and a
 looser statement elsewhere disagree, this document wins. Related: [architecture.md](architecture.md),
 [decisions.md](decisions.md) (ADR-37 for the hooks), [e2e.md](e2e.md) (end-to-end tests).
 
@@ -24,26 +24,27 @@ Contents
 
 ## Gates at a glance
 
-| Gate | Command | Threshold | Runs in the hook |
+| Gate | Command | Threshold | Runs in |
 |---|---|---|---|
-| Code caps | `make caps` | file 500 lines, function 50, class 300, parameters 4 (`self` and `cls` are free), nesting 4; every `*.py` including tests and scripts; ratcheted against `.code-caps-baseline.json` | `fast`: pre-commit, pre-merge-commit, every pre-push |
-| Lint and format | `make lint` | `ruff check` with `select = ["ALL"]` and `ruff format --check` on `src tests scripts` | `fast` |
-| Types | `make typecheck` | `mypy --strict` on Python 3.14 | `fast` |
+| Code caps | `make caps` | file 500 lines, function 50, class 300, parameters 4 (`self` and `cls` are free), nesting 4; every `*.py` including tests and scripts; ratcheted against `.code-caps-baseline.json` | hooks (`fast`: pre-commit, pre-merge-commit, pre-push) and `ci.yml` |
+| Lint and format | `make lint` | `ruff check` with `select = ["ALL"]` and `ruff format --check` on `src tests scripts` | hooks (`fast`) and `ci.yml` |
+| Types | `make typecheck` | `mypy --strict` on Python 3.14 | hooks (`fast`) and `ci.yml` |
 | Unit tests | `make test` | `pytest -m "not memory and not e2e"`, `filterwarnings = error`, no sleeps | none: `cov` runs the same selection |
-| End-to-end | `make e2e`, `make e2e-mongo`, `make e2e-mongo-rs` | `pytest -m "e2e and not mongo and not mongo_rs"`: the real app on an ephemeral loopback port driven over HTTP and by real Chrome; `e2e-mongo` runs the same flows against a real MongoDB and then the mongo-marked unit tests; `e2e-mongo-rs` runs them against a replica set you run yourself (`SANKEY_TEST_MONGO_RS_URI`); see [e2e.md](e2e.md) | `e2e`: every pre-push. `e2e-mongo`: pre-push of `main` and tags. `e2e-mongo-rs`: pre-push of `main` and tags |
-| Coverage | `make cov` | 100% line and branch of `src/sankey_studio` from the unit suite, slow tests included, e2e excluded | `cov`: every pre-push (`qodana` runs it again) |
-| Memory | `make memray` | `limit_memory` budgets (pytest-memray) | `memray`: every pre-push |
-| Mutation | `make mutate`, `make mutate-gate` | mutmut 3.x score of at least 95 | `mutation`: pre-push of `main` and tags |
-| Semgrep | `make semgrep-test`, `make semgrep` | rule tests green, no finding in `src` and `scripts` | `security`: pre-push of `main` and tags |
-| Trivy | `make trivy` | no fixed HIGH or CRITICAL vulnerability in the runtime packages of `uv.lock`, no secret, no misconfiguration | `security` |
-| Qodana | `make qodana` | Ultimate Plus inspection; needs `QODANA_TOKEN` in a local `.env` | `qodana`: pre-push of `main` and tags; fails without the token |
-| Aggregates | `make check`, `make ci`, `make full` | `check` = lint typecheck caps cov memray; `ci` = check plus security and e2e; `full` = ci plus mutate, mutate-gate and qodana | none: the hooks call the single targets (a push of `main` runs `full` plus `e2e-mongo`) |
+| End-to-end | `make e2e`, `make e2e-mongo`, `make e2e-mongo-rs` | `pytest -m "e2e and not mongo and not mongo_rs"`: the real app on an ephemeral loopback port driven over HTTP and by real Chrome; `e2e-mongo` runs the same flows against a real MongoDB and then the mongo-marked unit tests; `e2e-mongo-rs` runs them against a replica set you run yourself (`SANKEY_TEST_MONGO_RS_URI`); see [e2e.md](e2e.md) | `ci-e2e.yml` (`e2e`, `e2e-mongo`, `e2e-mongo-rs`) |
+| Coverage | `make cov` | 100% line and branch of `src/sankey_studio` from the unit suite, slow tests included, e2e excluded | `ci.yml` |
+| Memory | `make memray` | `limit_memory` budgets (pytest-memray) | `ci.yml` (`memory-test`) |
+| Mutation | `make mutate`, `make mutate-gate` | mutmut 3.x score of at least 95 | `mutation.yml`: pull requests that change code, tests or dependencies |
+| Semgrep | `make semgrep-test`, `make semgrep` | rule tests green, no finding in `src` and `scripts` | `ci-security.yml` |
+| Trivy | `make trivy` | no fixed HIGH or CRITICAL vulnerability in the runtime packages of `uv.lock`, no secret, no misconfiguration | `ci-security.yml` |
+| Qodana | `make qodana` | Ultimate Plus inspection; needs `QODANA_TOKEN` in a local `.env` | `release.yml`: a tag push; needs the repository secret `QODANA_TOKEN` |
+| Aggregates | `make check`, `make ci`, `make full` | `check` = lint typecheck caps cov memray; `ci` = check plus security and e2e; `full` = ci plus mutate, mutate-gate and qodana | none: for a human at a terminal |
 
-The hooks fail on any skipped test, so a missing browser or database cannot turn a gate green (see
+The gate and the hosted jobs fail on any skipped test, so a missing browser or database cannot turn a gate green (see
 [Fail-closed rules](#fail-closed-rules)).
 
-The hosted workflows run most of these checks too (see [Hosted CI](#hosted-ci)): the table shows what the
-hooks run, and Qodana, the replica-set suite and the gate itself stay local.
+The hosted workflows are described in [Hosted CI](#hosted-ci). The hooks stay light: each takes about a
+minute. `SANKEY_GATE_FULL=1 git push` or `make gate-push`, `gate-main`, `gate-release` runs the whole
+tiers on this machine.
 
 Python is 3.14 managed by uv; always run tools as `uv run ...` or through `make`. The sources use
 PEP 758 syntax (`except A, B:` without parentheses), which Python 3.13 cannot parse, so never run the
@@ -268,7 +269,7 @@ maintainer's self-hosted runners ([ADR-49](decisions.md#adr-49-github-actions-jo
 [ADR-48](decisions.md#adr-48-hosted-ci-runs-the-browser-memory-and-mongodb-suites-and-the-scanners)). They
 call the same `make` targets as the hooks, so a rule has one definition. `ci.yml`, `ci-e2e.yml` and
 `ci-security.yml` run on every push to `main`, every pull request to `main` and on demand; `mutation.yml`
-runs only on demand. Each workflow has `permissions: {}` at the top, `contents: read` in every job,
+runs on the pull requests that change code, tests or dependencies, and on demand. Each workflow has `permissions: {}` at the top, `contents: read` in every job,
 pinned actions, no secret and no cache, and its own concurrency group. A new run on the same pull request
 cancels the older one; a run on `main` is never cancelled.
 
@@ -278,14 +279,14 @@ cancels the older one; a run on `main` is never cancelled.
 | `ci.yml` | `memory-test` | `make memray` | `memray` |
 | `ci-e2e.yml` | `e2e (shard N of 5)` | `make e2e-shard-N E2E_SHARDS=5`, five jobs, one shard each, `fail-fast` off | `e2e` |
 | `ci-e2e.yml` | `e2e-mongo` | `make e2e-mongo` against a `mongo:8` service container on a free loopback port | `e2e-mongo` |
+| `ci-e2e.yml` | `e2e-mongo-rs` | `make e2e-mongo-rs` against a three-member replica set the job starts on free loopback ports | `e2e-mongo-rs` |
 | `ci-security.yml` | `semgrep` | `make semgrep-test`, then `make semgrep` | `security` |
 | `ci-security.yml` | `trivy` | `make trivy` | `security` |
 | `mutation.yml` | `mutation-test` | `make mutate MUTATE_CHILDREN=4`, then `make mutate-gate`; 300 minute cap | `mutation` |
 
-These never run hosted: Qodana (it needs `QODANA_TOKEN`, and no secret exists in the repository),
-`e2e-mongo-rs` (the replica set is the maintainer's private LAN cluster) and the git-hook gate itself
-(commit message rule, stamps, preflight probes). Mutation testing has no schedule: it starts only from the
-Actions tab.
+Qodana runs only in `release.yml`, on a tag push, with the repository secret `QODANA_TOKEN`. The
+git-hook gate itself (commit message rule, stamps, preflight probes) never runs hosted. Dependabot pull
+requests run every job on the runners with the label `dependabot-ci`.
 
 * **Unit job.** `test` is the job of ADR-44. The two nested-JSON tests run the decoder in a 1 MiB-stack
   thread (`in_small_stack` in `tests/sources/text_support.py`), because Python's recursion guard follows
@@ -341,8 +342,9 @@ into a skip and the job would be green.
 
 ## Git hooks
 
-The hooks in `.githooks` are the single place where the gates run ([decisions.md](decisions.md),
-ADR-37): a commit runs the fast checks, a push runs the rest. Enable them with `make hooks` (which
+The hooks in `.githooks` run the fast checks ([decisions.md](decisions.md), ADR-37): a commit and a
+push run `fast`, and a push also checks the commit messages. The other checks run in the hosted
+workflows, or on this machine with `SANKEY_GATE_FULL=1 git push`. Enable them with `make hooks` (which
 `make sync` runs; it sets `core.hooksPath` to `.githooks`) and verify the setup with
 `make hooks-check` (`core.hooksPath`, plus mode `100755` of the four hook files in the index and on
 disk). `<common>` below is `git rev-parse --git-common-dir`: `.git/` in an ordinary clone, shared by
@@ -369,10 +371,11 @@ refuses instead of passing. `commit-msg` stays a bash script.
 | `commit-msg` | commit, amend, merge commit; not `rebase` or `cherry-pick` | the message format, see [Commit policy](#commit-policy) | none |
 | `pre-commit` | commit, amend, the commit that concludes a conflicted merge | `fast` | the index (`git write-tree`) |
 | `pre-merge-commit` | a clean `merge --no-ff`; not a fast-forward | `fast` | the index |
-| `pre-push`, remote ref `refs/heads/main` or `refs/tags/*` | `git push origin main`, `git push origin feature:main`, a tag push | the messages of the new commits, then the `release` tier: `fast`, `cov`, `memray`, `e2e`, `security`, `e2e-mongo`, `e2e-mongo-rs`, `qodana`, `mutation` | the pushed commit (an annotated tag is peeled) |
-| `pre-push`, any other remote ref | a branch push | the messages of the new commits, then the `push` tier: `fast`, `cov`, `memray`, `e2e` | the pushed commit |
+| `pre-push` | any push | the messages of the new commits, then `fast` | the pushed commit (an annotated tag is peeled) |
+| `pre-push` with `SANKEY_GATE_FULL=1`, remote ref `refs/heads/main` or `refs/tags/*` | `git push origin main`, `git push origin feature:main`, a tag push | the messages of the new commits, then the `release` tier: `fast`, `cov`, `memray`, `e2e`, `security`, `e2e-mongo`, `e2e-mongo-rs`, `qodana`, `mutation` | the pushed commit (an annotated tag is peeled) |
+| `pre-push` with `SANKEY_GATE_FULL=1`, any other remote ref | a branch push | the messages of the new commits, then the `push` tier: `fast`, `cov`, `memray`, `e2e` | the pushed commit |
 
-* The tier follows the name on the REMOTE side of the refspec, so `git push origin feature:main` is a
+* With `SANKEY_GATE_FULL=1` the tier follows the name on the REMOTE side of the refspec, so `git push origin feature:main` is a
   `release` push. Deleting a ref checks nothing; a push of nothing ("Everything up-to-date") prints
   `gate: nothing to check, no ref is created or updated` and passes.
 * One push of several refs (`--all`, `--tags`) checks every ref; a check is looked up and run once
@@ -408,10 +411,10 @@ it) or *unknown*:
 
 | Tier | Checks | Used by |
 |---|---|---|
-| `commit` | `fast` | `pre-commit`, `pre-merge-commit`, `make gate-commit` |
-| `push` | `commit` + `cov`, `memray`, `e2e` | `pre-push` of any ref except `main` and tags, `make gate-push` |
+| `commit` | `fast` | `pre-commit`, `pre-merge-commit`, `pre-push`, `make gate-commit` |
+| `push` | `commit` + `cov`, `memray`, `e2e` | full `pre-push` of any ref except `main` and tags, `make gate-push` |
 | `main` | `push` + `security` | `make gate-main` only |
-| `release` | `main` + `e2e-mongo`, `e2e-mongo-rs`, `qodana`, `mutation` (all nine) | `pre-push` of `main` and tags, `make gate-release` |
+| `release` | `main` + `e2e-mongo`, `e2e-mongo-rs`, `qodana`, `mutation` (all nine) | full `pre-push` of `main` and tags, `make gate-release` |
 
 **Runtime figures.** Measured: `fast`. Documented: `e2e` (under 3 minutes). Recorded locally and
 unverified: the unit suite (about 91 s of test time) and `mutation` (about 19 minutes). Unknown:
@@ -528,7 +531,8 @@ as `e2e` in one process), `make profile` (no pass or fail), `make format` (it re
 ### What `pre-push` does, in order
 
 1. Reads git's ref lines from stdin (a malformed line refuses), drops deletions, and takes the tree of
-   each pushed commit and the tier from the remote ref name.
+   each pushed commit; the tier is `commit`, or with `SANKEY_GATE_FULL=1` the one of the remote ref
+   name.
 2. Checks the message of every new commit (`git rev-list <local> --not --remotes=<remote>`, plus the
    remote's own sha) with `.githooks/commit-msg` itself, and reports every refused message. Any
    refusal ends the hook with 1 before a long check starts.
@@ -668,16 +672,16 @@ Before calling a change finished:
 1. `make lint`, `make typecheck` and `make caps` are clean (`pre-commit` runs them again).
 2. The tests you touched are green under `filterwarnings = error`, deterministic, with no sleeps, no
    network and no real Mongo unless marked. Run only those tests and the ones that exercise your
-   edit (the targeted command is in `CLAUDE.md`); the hooks run the full suites.
+   edit (the targeted command is in `CLAUDE.md`); the hosted workflows run the full suites.
 3. Coverage stays at 100% line and branch; new modules have tests that would fail if a boundary
    moved. Read the missing lines of your own changes in a targeted `--cov` run; the `cov` check of
-   `pre-push` enforces the whole gate.
+   `ci.yml` enforces the whole gate.
 4. For changes that touch `src`, `scripts` or the frontend, Semgrep is clean; for dependency
-   changes, Trivy is clean; for UI or API changes, the e2e suite is green. These are the `security`
-   and `e2e` checks of `pre-push`, and a skipped e2e test fails the check, so "skipped with a reason"
+   changes, Trivy is clean; for UI or API changes, the e2e suite is green. These are the
+   `ci-security.yml` and `ci-e2e.yml` jobs, and a skipped e2e test fails the job, so "skipped with a reason"
    is no longer a way to pass.
-5. The hooks decide, not a person: a push of a branch must pass `fast`, `cov`, `memray` and `e2e`; a
-   push of `main` or a tag must also pass `security`, `e2e-mongo`, `e2e-mongo-rs`, `qodana` and `mutation`.
+5. The workflows decide, not a person: a pull request into `main` must pass `ci`, `ci-e2e`,
+   `ci-security` and `mutation`; a release tag must also pass `qodana`.
    `make gate-push` and `make gate-release` run the same checks earlier by hand and leave the stamps
    that the push then finds. `make ci` and `make full` remain one-shot aggregates for a person at a
    terminal (`make full` does not include `e2e-mongo`).

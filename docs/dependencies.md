@@ -183,9 +183,9 @@ over the repository root with `trivy.yaml`. The configuration says:
 * **Offline mode:** `TRIVY_OFFLINE=1` reuses the cached database. The hooks refuse to run
   `security` while any `*_OFFLINE` variable is set ([quality.md](quality.md#scanners)).
 
-When it runs: `security` (Semgrep test, Semgrep, Trivy) is part of the release tier, which the hook
-selects for a push whose remote ref is `refs/heads/main` or a tag. A commit or the push of another
-branch does not run it. The stamp of a passed `security` check carries the UTC date, so it expires
+When it runs: the `ci-security.yml` workflow runs it on every pull request and push to `main`. The
+hook runs it only for a full push (`SANKEY_GATE_FULL=1`) whose remote ref is `refs/heads/main` or a
+tag. The stamp of a passed `security` check carries the UTC date, so it expires
 at the end of that day: the Trivy database changes daily
 ([quality.md](quality.md#stamps)). The hooks are client-side only (`--no-verify` skips them) and the
 hosted Trivy job (`ci-security.yml`) is only a report that nothing requires, so the hook is a gate that
@@ -287,11 +287,9 @@ a bump; the steps below put the existing rules in order.
 
 **A Dependabot pull request.** [GOVERNANCE.md](../GOVERNANCE.md#changes-and-review) describes the
 review of changes from contributors; it does not mention automated pull requests, and the
-repository has no procedure written for Dependabot pull requests. Two facts matter for it. GitHub
-runs the unit-test job on a pull request, but not Trivy. And the hooks run on a push from a machine
-that has them enabled: merging in the GitHub web interface does not pass through them. The rule
-that "the hooks decide, not a person" ([quality.md](quality.md#definition-of-done)) is met only by
-a push that went through the hooks.
+repository has no procedure written for Dependabot pull requests. A Dependabot pull request starts
+the same workflows as any other (tests, end-to-end, Semgrep, Trivy, CodeQL, mutation), on the CI
+runners outside the maintainer's LAN.
 
 **When Trivy refuses a push.** A finding of severity HIGH or CRITICAL (for example a
 vulnerability with a fix) fails `security`, and the push of `main` or the tag is refused. The fix

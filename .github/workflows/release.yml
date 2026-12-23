@@ -1,6 +1,7 @@
-# Publishes a release to PyPI when a version tag is pushed. This is the only workflow of the
-# project: it checks nothing about the code (the git hooks do that before the tag is pushed) and
-# only builds, smoke-tests and uploads the distribution. See docs/release.md.
+# Publishes a release to PyPI when a version tag is pushed. The code was checked by the workflows of
+# its pull request, so the tag must be a commit of main; the one check that runs only here is Qodana
+# (it needs the repository secret QODANA_TOKEN, and nothing is uploaded without it). Then the
+# distribution is built, smoke-tested and uploaded. See docs/release.md.
 name: release
 
 on:
@@ -23,7 +24,11 @@ jobs:
       - name: Check out the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: The tagged commit is on main
+        run: git merge-base --is-ancestor "${GITHUB_SHA}" origin/main || { echo "::error::the tag is not on main"; exit 1; }
 
       - name: Install uv
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -53,9 +58,60 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  qodana:
+    name: Qodana
+    runs-on: [self-hosted, Linux, X64, cla-ci]
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      UV_NO_CACHE: "1"
+      QODANA_CLI_VERSION: 2026.3.4
+      QODANA_CLI_SHA256: 1e44b08a7dee25a0140bc334a12ca4456b29e01b903982befd88cea315aca5e5
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: false
+
+      - name: Install Node (the tests of the frontend modules run them with node)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: Install the locked environment
+        run: uv sync --all-extras --locked
+
+      - name: Coverage for the Qodana coverage gate
+        run: make cov
+
+      - name: Install the Qodana CLI (pinned, checksum verified)
+        run: |
+          curl -fsSL --retry 5 -o "${RUNNER_TEMP}/qodana.tar.gz" \
+            "https://github.com/JetBrains/qodana-cli/releases/download/v${QODANA_CLI_VERSION}/qodana_linux_x86_64.tar.gz"
+          echo "${QODANA_CLI_SHA256}  ${RUNNER_TEMP}/qodana.tar.gz" | sha256sum --check --strict
+          tar -xzf "${RUNNER_TEMP}/qodana.tar.gz" -C "${RUNNER_TEMP}" qodana
+          echo "${RUNNER_TEMP}" >>"$GITHUB_PATH"
+
+      - name: Qodana
+        env:
+          QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+        run: |
+          image="$(sed -n 's/^linter: *//p' qodana.yaml)"
+          docker pull "${image}"
+          user=()
+          # Rootless Docker: root in the container is the runner's own user, any other uid cannot write.
+          if docker info --format '{{.SecurityOptions}}' | grep -q name=rootless; then user=(--user 0:0); fi
+          scripts/qodana.sh "${user[@]}"
+
   testpypi:
     name: Upload to TestPyPI
-    needs: build
+    needs: [build, qodana]
     # The two upload jobs stay on GitHub runners (ADR-49): pypa/gh-action-pypi-publish supports only
     # those, self-hosted runners are "best effort" in its README.
     runs-on: ubuntu-24.04

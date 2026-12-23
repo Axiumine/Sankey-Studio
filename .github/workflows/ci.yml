@@ -22,7 +22,8 @@ concurrency:
 jobs:
   test:
     name: test
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","cla-ci"]') }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -70,7 +71,8 @@ jobs:
 
   memory-test:
     name: memory-test
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","cla-ci"]') }}
     timeout-minutes: 20
     permissions:
       contents: read

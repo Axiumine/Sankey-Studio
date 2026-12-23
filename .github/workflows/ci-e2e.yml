@@ -1,11 +1,12 @@
-# End-to-end tests on the maintainer's self-hosted runners (ADR-49) through the make targets the git hooks use (docs/e2e.md):
+# End-to-end tests on the maintainer's self-hosted runners (ADR-49) through the make targets of the gate (docs/e2e.md):
 #  - e2e: the browser and HTTP suites against the app on a loopback port (mongomock), in the five
 #    shards of `make e2e`, one job each. Chrome is the one installed on the runner host
 #    (Playwright channel "chrome"), headless, started with --no-sandbox by the harness.
 #  - e2e-mongo: the same flows against a real MongoDB 8 (`make e2e-mongo`), as a service container
-#    on a free loopback port that Docker picks (several jobs can share one host). The replica-set suite
-#    (e2e-mongo-rs) is the maintainer's private LAN cluster and never runs here.
-# A skipped test fails a job, as in the hooks. Nothing requires these jobs to pass. See ADR-48.
+#    on a free loopback port that Docker picks (several jobs can share one host).
+#  - e2e-mongo-rs: the replica-set suite (`make e2e-mongo-rs`) against a throw-away three-member set
+#    that the job starts on free loopback ports and removes again.
+# A skipped test fails a job, as in the gate. Nothing requires these jobs to pass. See ADR-48.
 name: ci-e2e
 
 on:
@@ -25,7 +26,8 @@ jobs:
   e2e:
     name: e2e (shard ${{ matrix.shard }} of 5)
     # cla-ci: only the runners that have Google Chrome, which the Playwright channel needs.
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","cla-ci"]') }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -96,7 +98,8 @@ jobs:
 
   e2e-mongo:
     name: e2e-mongo (real MongoDB 8)
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","cla-ci"]') }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -104,6 +107,9 @@ jobs:
       mongo:
         # mongo:8 as pinned on 2026-10-18; refresh with: docker buildx imagetools inspect mongo:8
         image: mongo:8@sha256:0e900a3364da37b76d642b73b0bba56bd4c6c509ab470cf700436fd866bee3ff
+        # MongoDB 8 refuses to start on Linux 6.19 to 7.0.13 unless glibc owns rseq (SERVER-121912).
+        env:
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         # No host port: the Docker daemon is shared by the runners of a host, so a fixed one would collide.
         ports: ["127.0.0.1::27017"]
         # The runner waits for "healthy" before the first step. `mongosh --eval 1` fails while the
@@ -158,3 +164,80 @@ jobs:
         env:
           MONGO_ID: ${{ job.services.mongo.id }}
         run: docker logs --tail 80 "${MONGO_ID}"
+
+  e2e-mongo-rs:
+    name: e2e-mongo-rs (three-member replica set)
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","cla-ci"]') }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      # The image of the e2e-mongo service above.
+      MONGO_IMAGE: mongo:8@sha256:0e900a3364da37b76d642b73b0bba56bd4c6c509ab470cf700436fd866bee3ff
+      # One name per job: the runners of a host share the Docker daemon.
+      RS_NAME: sankey-rs-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: false
+
+      - name: Install the locked environment
+        run: uv sync --all-extras --locked
+
+      # Host network: the members and the test process must reach each other under the same
+      # 127.0.0.1:port names, which the set hands to the driver.
+      - name: Start the replica set on free loopback ports
+        run: |
+          read -r -a ports <<<"$(python3 -c 'import socket
+          socks = [socket.socket() for _ in range(3)]
+          for s in socks: s.bind(("127.0.0.1", 0))
+          print(*[s.getsockname()[1] for s in socks])')"
+          members=""
+          for i in 0 1 2; do
+            docker run -d --name "${RS_NAME}-$i" --network host -e GLIBC_TUNABLES=glibc.pthread.rseq=1 \
+              "${MONGO_IMAGE}" --replSet rs0 --bind_ip 127.0.0.1 --port "${ports[$i]}"
+            members+="{_id:$i,host:'127.0.0.1:${ports[$i]}'},"
+          done
+          shell() { docker exec "${RS_NAME}-0" mongosh --port "${ports[0]}" --quiet --eval "$1"; }
+          for _ in $(seq 60); do shell 1 >/dev/null 2>&1 && break; sleep 1; done
+          shell "rs.initiate({_id:'rs0',members:[${members%,}]})"
+          ready="rs.status().members.filter(m => m.stateStr === 'PRIMARY' || m.stateStr === 'SECONDARY').length"
+          for _ in $(seq 90); do
+            [ "$(shell "${ready}" 2>/dev/null)" = 3 ] && break
+            sleep 1
+          done
+          [ "$(shell "${ready}")" = 3 ]
+          echo "SANKEY_TEST_MONGO_RS_URI=mongodb://127.0.0.1:${ports[0]},127.0.0.1:${ports[1]},127.0.0.1:${ports[2]}/sankey_test_rs?replicaSet=rs0" >>"$GITHUB_ENV"
+
+      - name: Replica-set flows
+        run: make e2e-mongo-rs JUNIT=reports/junit/mongo-rs.xml
+
+      - name: No test was skipped
+        uses: ./.github/actions/no-skipped-tests
+        with:
+          reports: reports/junit
+
+      - name: Keep the test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-mongo-rs-report
+          path: reports/junit/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Server logs of a failed run
+        if: failure()
+        run: |
+          for i in 0 1 2; do docker logs --tail 80 "${RS_NAME}-$i" || true; done
+
+      - name: Remove the replica set
+        if: always()
+        run: docker rm -f -v "${RS_NAME}-0" "${RS_NAME}-1" "${RS_NAME}-2" >/dev/null 2>&1 || true

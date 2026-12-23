@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 MONGO_WAIT_SECONDS = 60
 OFFLINE_SUFFIX = "_OFFLINE"
 DRY_RUN_ENV = "SANKEY_GATE_DRY_RUN"
+FULL_ENV = "SANKEY_GATE_FULL"
 
 
 def utc_now() -> datetime:
@@ -80,6 +81,11 @@ class Gate:
     @property
     def dry_run(self) -> bool:
         return self.environ.get(DRY_RUN_ENV) == "1"
+
+    @property
+    def full_push(self) -> bool:
+        """``SANKEY_GATE_FULL=1``: a push runs the whole tier of its ref, not the commit tier."""
+        return self.environ.get(FULL_ENV) == "1"
 
     @cached_property
     def base_env(self) -> dict[str, str]:

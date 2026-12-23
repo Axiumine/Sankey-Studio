@@ -66,6 +66,7 @@ Contents
 | [ADR-46](#adr-46-connection-strings-live-in-credentialsjson) | Connection strings live in credentials.json |
 | [ADR-47](#adr-47-fuzzing-runs-in-clusterfuzzlite-from-testsfuzz) | Fuzzing runs in ClusterFuzzLite from tests/fuzz |
 | [ADR-48](#adr-48-hosted-ci-runs-the-browser-memory-and-mongodb-suites-and-the-scanners) | Hosted CI runs the browser, memory and MongoDB suites and the scanners |
+| [ADR-50](#adr-50-the-git-hooks-run-only-the-fast-check-the-workflows-run-the-gates) | The git hooks run only the fast check; the workflows run the gates |
 
 ## ADR-01 Storage protocol and graph ids
 
@@ -1039,3 +1040,14 @@ Three kinds of job stay on a GitHub runner:
 **What changed for a runner that is not thrown away.** The jobs change nothing on the host (no `sudo`, no `sysctl`). The MongoDB service container gets a free loopback port instead of 27117, and a failed job prints the log of that container only. `scripts/trivy.sh` runs its container as `0:0` under rootless Docker, like `scripts/semgrep.sh`. The ClusterFuzzLite jobs serve the rootless socket to the fuzzing containers (`.github/actions/rootless-docker-socket`, [fuzzing.md](fuzzing.md#how-it-runs-in-github-actions)). The release build uses no uv cache.
 
 **Accepted risks.** A job of a public repository now runs on the maintainer's own machines. A pull request from a fork runs its own code there once it is approved, so approving a run is a decision to execute that code: the repository requires approval for every external contributor. The runners are persistent and shared: caches under the runner user's home and the rootless Docker daemon survive a job and are seen by other jobs, of this and of other repositories of the organisation. What contains a job is the hardening of the runner service, which this repository does not control. A job waits when the runners are busy or the machine is off.
+
+## ADR-50 The git hooks run only the fast check; the workflows run the gates
+
+**Status.** Supersedes the push gates of [ADR-37](#adr-37-git-hooks-are-the-one-place-the-checks-run) and the "on demand" trigger of mutation testing and the "still local only" list of [ADR-48](#adr-48-hosted-ci-runs-the-browser-memory-and-mongodb-suites-and-the-scanners).
+
+**Context.** The owner decided on 2026-12-23 that pre-commit and pre-push run only light tasks, and that no gate may disappear.
+
+**Decision.** `pre-commit`, `pre-merge-commit` and `pre-push` run `fast` (lint, types, caps); `pre-push` also checks the commit messages. `SANKEY_GATE_FULL=1 git push` and `make gate-*` still run the whole tiers. `ci-e2e.yml` gained the job `e2e-mongo-rs`, which runs the replica-set suite against a three-member set of its own; `mutation.yml` runs on the pull requests that change code, tests or dependencies; `release.yml` runs Qodana (repository secret `QODANA_TOKEN`) and checks that the tag is on `main` before it uploads anything. Dependabot pull requests run every job on the runners with the label `dependabot-ci`.
+
+**Accepted risks.** A push reaches the remote before the suites have run. A mutation run on a pull request can occupy a runner for hours. The replica set of the job has no authentication and is not the maintainer's cluster, so what only that cluster shows is seen by a full push only.
+

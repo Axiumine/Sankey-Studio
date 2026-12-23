@@ -356,7 +356,7 @@ def test_at_most_twenty_status_lines_are_listed(rig: Rig, files: int, shown: int
 def test_an_offline_switch_is_refused_before_the_checkout_is_even_looked_at(rig: Rig) -> None:
     feature = ahead(rig)
     rig.git("checkout", "-q", "main")
-    rig.gate.environ = {"SEMGREP_OFFLINE": "1"}
+    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SEMGREP_OFFLINE": "1"}
     assert go(rig, push_line("refs/heads/feature", feature, "refs/heads/main")) == 1
     assert lines_of(rig) == [
         (
@@ -369,7 +369,7 @@ def test_an_offline_switch_is_refused_before_the_checkout_is_even_looked_at(rig:
 
 def test_an_offline_switch_does_not_matter_for_a_push_without_scans(rig: Rig) -> None:
     text = prepare(rig, "branch")
-    rig.gate.environ = {"SEMGREP_OFFLINE": "1", "TRIVY_OFFLINE": "1"}
+    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SEMGREP_OFFLINE": "1", "TRIVY_OFFLINE": "1"}
     assert go(rig, text) == 0
     assert rig.runner.labels == PUSH_LABELS
 
@@ -424,7 +424,7 @@ def test_a_malformed_line_and_an_unknown_commit_raise_for_the_caller_to_report(r
 def test_a_dry_run_prints_the_plan_and_fails_when_work_is_pending(rig: Rig) -> None:
     track_origin(rig)
     text = prepare(rig, "branch")
-    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, text) == 1
     tree12 = rig.tree()[:12]
     assert lines_of(rig) == [
@@ -444,7 +444,7 @@ def test_a_dry_run_prints_the_plan_and_fails_when_work_is_pending(rig: Rig) -> N
 def test_a_dry_run_passes_when_every_check_is_stamped(rig: Rig) -> None:
     text = prepare(rig, "branch")
     rig.stamp_all(PUSH_TIER, rig.tree())
-    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, text) == 0
     assert "plan:   fast STAMPED (took 1.5s, finished 2026-10-15T12:00:00Z)" in lines_of(rig)
     assert "RUN" not in [line.split()[-1] for line in lines_of(rig) if line.startswith("plan:   ")]
@@ -452,7 +452,7 @@ def test_a_dry_run_passes_when_every_check_is_stamped(rig: Rig) -> None:
 
 def test_a_dry_run_of_a_release_push_names_its_tier_and_the_offline_refusal(rig: Rig) -> None:
     text = prepare(rig, "feature:main")
-    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1", "TRIVY_OFFLINE": "1"}
+    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1", "TRIVY_OFFLINE": "1"}
     assert go(rig, text) == 1
     assert "tier=release" in rig.text
     assert "refs/heads/feature -> refs/heads/main" in rig.text
@@ -468,12 +468,23 @@ def test_the_dry_run_argument_overrides_the_environment(rig: Rig) -> None:
     text = prepare(rig, "branch")
     assert push.pre_push(rig.gate, "origin", text, dry_run=True) == 1
     assert rig.runner.calls == []
-    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
     assert push.pre_push(rig.gate, "origin", text, dry_run=False) == 0
     assert rig.runner.labels == PUSH_LABELS
 
 
 def test_a_dry_run_with_nothing_to_push_says_so_and_passes(rig: Rig) -> None:
-    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, "") == 0
     assert rig.text == "gate: nothing to check, no ref is created or updated\n"
+
+
+@pytest.mark.parametrize("environ", [{}, {"SANKEY_GATE_FULL": "0"}], ids=["unset", "off"])
+@pytest.mark.parametrize("kind", ["main", "branch", "tag"])
+def test_without_the_full_switch_a_push_runs_the_fast_check_only(
+    rig: Rig, kind: str, environ: dict[str, str]
+) -> None:
+    text = prepare(rig, kind)
+    rig.gate.environ = environ
+    assert go(rig, text) == 0
+    assert rig.runner.labels == ["lint", "typecheck", "caps"]

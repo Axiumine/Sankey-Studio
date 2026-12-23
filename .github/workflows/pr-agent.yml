@@ -11,6 +11,8 @@ permissions: {}
 
 jobs:
   pr-agent:
+    # Owner: no PR-Agent review on Dependabot pull requests.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     permissions:
       contents: read
       issues: write
