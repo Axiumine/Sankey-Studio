@@ -22,7 +22,7 @@ concurrency:
 jobs:
   test:
     name: test
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, Linux, X64, cla-ci]
     timeout-minutes: 45
     permissions:
       contents: read
@@ -70,7 +70,7 @@ jobs:
 
   memory-test:
     name: memory-test
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, Linux, X64, cla-ci]
     timeout-minutes: 20
     permissions:
       contents: read

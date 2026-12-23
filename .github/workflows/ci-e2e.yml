@@ -96,7 +96,7 @@ jobs:
 
   e2e-mongo:
     name: e2e-mongo (real MongoDB 8)
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, Linux, X64, cla-ci]
     timeout-minutes: 25
     permissions:
       contents: read

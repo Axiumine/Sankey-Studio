@@ -12,7 +12,7 @@ permissions: {}
 jobs:
   mutation-test:
     name: mutation-test (mutmut, score of at least 95)
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, Linux, X64, cla-ci]
     timeout-minutes: 300
     permissions:
       contents: read
