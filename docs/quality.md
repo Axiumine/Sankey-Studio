@@ -280,7 +280,7 @@ cancels the older one; a run on `main` is never cancelled.
 | `ci-e2e.yml` | `e2e-mongo` | `make e2e-mongo` against a `mongo:8` service container on a free loopback port | `e2e-mongo` |
 | `ci-security.yml` | `semgrep` | `make semgrep-test`, then `make semgrep` | `security` |
 | `ci-security.yml` | `trivy` | `make trivy` | `security` |
-| `mutation.yml` | `mutation-test` | `make mutate MUTATE_CHILDREN=4`, then `make mutate-gate`; 300 minute cap | `mutation` |
+| `mutation.yml` | `mutation-test` | `make mutate MUTATE_CHILDREN=4` under a 20 GB memory cap on `runner3`, then `make mutate-gate`; 300 minute cap | `mutation` |
 
 These never run hosted: Qodana (it needs `QODANA_TOKEN`, and no secret exists in the repository),
 `e2e-mongo-rs` (the replica set is the maintainer's private LAN cluster) and the git-hook gate itself

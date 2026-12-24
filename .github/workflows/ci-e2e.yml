@@ -104,6 +104,9 @@ jobs:
       mongo:
         # mongo:8 as pinned on 2026-10-18; refresh with: docker buildx imagetools inspect mongo:8
         image: mongo:8@sha256:0e900a3364da37b76d642b73b0bba56bd4c6c509ab470cf700436fd866bee3ff
+        # MongoDB 8 refuses to start on Linux 6.19 to 7.0.13 unless glibc owns rseq (SERVER-121912).
+        env:
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
         # No host port: the Docker daemon is shared by the runners of a host, so a fixed one would collide.
         ports: ["127.0.0.1::27017"]
         # The runner waits for "healthy" before the first step. `mongosh --eval 1` fails while the

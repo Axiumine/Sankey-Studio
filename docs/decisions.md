@@ -1028,7 +1028,7 @@ in step by the table tests in `tests/test_util.py`.
 
 **Context.** The owner decided on 2026-12-21 that the project must not use GitHub's free runners, only his own.
 
-**Decision.** Every job runs with `runs-on: [self-hosted, Linux, X64]`: runners of the organisation on the maintainer's workstation and on one virtual machine. The workstation runners run as an unprivileged user with rootless Docker and no `sudo`. The label `app1` alone is never used: it also matches production database hosts. PR-Agent keeps its own `pr-agent` runners.
+**Decision.** Every job runs with `runs-on: [self-hosted, Linux, X64]`: runners of the organisation on the maintainer's workstation and on one virtual machine. The workstation runners run as an unprivileged user with rootless Docker and no `sudo`. The label `app1` alone is never used: it also matches production database hosts. PR-Agent keeps its own `pr-agent` runners. `mutation.yml` is the exception: it runs with `runs-on: [self-hosted, Linux, X64, runner3]`, one run at a time, and `make mutate` runs in a `systemd-run --user --scope` capped at 20 GB of memory with no swap, because a mutation run once used up the memory of a runner host.
 
 Three kinds of job stay on a GitHub runner:
 
