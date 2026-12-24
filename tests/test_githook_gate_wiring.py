@@ -286,3 +286,7 @@ def test_the_preflight_targets_probe_and_change_nothing() -> None:
     assert "tests/e2e/mongo_rs/test_rs_topology.py::test_the_uri_reaches_a_replica_set" in printed
     assert '-m "e2e and mongo_rs"' in printed
     assert re.findall(r'--junitxml="([^"]+)"', printed) == ["/r/report.xml"]
+
+
+def test_the_mutation_run_limits_the_memory_of_each_process() -> None:
+    assert "ulimit -d 4194304 && uv run mutmut run" in make_dry_run("mutate")

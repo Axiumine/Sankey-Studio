@@ -110,6 +110,10 @@ non-Python web assets). It runs the unit tests only (not e2e, slow or memory). `
 folds the results into a score and fails below **95** (`scripts/mutation_gate.py --min-score 95`; add
 `--by-module` for one line per module).
 
+Each mutation process may allocate 4 GB (`ulimit -d`, `MUTATE_DATA_KB` in the Makefile). A mutant that
+turns a loop into endless allocation gets `MemoryError`, fails its test and counts as killed; without
+the limit one such mutant took 59 GB on 2026-12-23 and the kernel killed the runner with the job.
+
 Write tests that fail when a boundary moves:
 
 * Parametrised boundary tables that assert both sides of every limit: pydantic `ge`, `le` and

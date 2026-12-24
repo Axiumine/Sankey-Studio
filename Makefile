@@ -105,9 +105,13 @@ profile:
 # markup: always start from a clean copy.
 # workers: mutmut defaults to one per CPU, which exhausts memory on big machines
 MUTATE_CHILDREN ?= 8
+# A mutant that turns a loop into endless allocation must die by itself: without a limit one process takes the whole
+# host's memory (59 GB on 2026-12-23, the kernel then killed the runner). Under the limit it gets MemoryError, its test
+# fails and the mutant counts as killed, as a time-out does.
+MUTATE_DATA_KB ?= 4194304
 mutate:
 	rm -rf mutants
-	$(PY) mutmut run --max-children $(MUTATE_CHILDREN)
+	ulimit -d $(MUTATE_DATA_KB) && $(PY) mutmut run --max-children $(MUTATE_CHILDREN)
 
 mutate-gate:
 	$(PY) python scripts/mutation_gate.py --min-score 95
