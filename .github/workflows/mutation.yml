@@ -2,6 +2,8 @@
 # make targets as the `mutation` check of the release gate. It takes a long time,
 # so it has no schedule and never runs on a push or a pull request: start it by hand from the
 # Actions tab (workflow_dispatch). Nothing requires it. See ADR-48.
+# It runs on runner3 only, under a 20 GB memory cap, and one run at a time (ADR-49): a mutant
+# that allocates without end once took all the memory of a runner host.
 name: mutation
 
 on:
@@ -9,10 +11,14 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: mutation
+  cancel-in-progress: false
+
 jobs:
   mutation-test:
     name: mutation-test (mutmut, score of at least 95)
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64, runner3]
     timeout-minutes: 300
     permissions:
       contents: read
@@ -36,7 +42,12 @@ jobs:
         run: uv sync --all-extras --locked
 
       - name: Mutate (four workers, the runner host is shared with other jobs)
-        run: make mutate MUTATE_CHILDREN=4
+        # The scope holds make and every mutant worker. OOMPolicy=continue: the kernel kills the
+        # process that hits the cap and the run goes on.
+        run: >-
+          systemd-run --user --scope --quiet
+          -p MemoryMax=20G -p MemorySwapMax=0 -p OOMPolicy=continue
+          make mutate MUTATE_CHILDREN=4
 
       - name: Mutation score gate
         run: make mutate-gate
