@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 
 import httpx
+# Rule bait: requests is deliberately not a dependency.
+# noinspection PyUnresolvedReferences
 import requests
 import yaml
 from fastapi.middleware.cors import CORSMiddleware
