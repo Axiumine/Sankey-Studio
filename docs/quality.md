@@ -287,11 +287,11 @@ cancels the older one; a run on `main` is never cancelled.
 | `ci-e2e.yml` | `e2e-mongo-rs` | `make e2e-mongo-rs` against a three-member replica set the job starts on free loopback ports | `e2e-mongo-rs` |
 | `ci-security.yml` | `semgrep` | `make semgrep-test`, then `make semgrep` | `security` |
 | `ci-security.yml` | `trivy` | `make trivy` | `security` |
-| `mutation.yml` | `mutation-test` | `make mutate MUTATE_CHILDREN=4` under a 20 GB memory cap on `runner3` (`dependabot-ci` for a Dependabot pull request), then `make mutate-gate`; 300 minute cap | `mutation` |
+| `mutation.yml` | `mutation-test` | `make mutate MUTATE_CHILDREN=4` under a 20 GB memory cap on `runner3`, then `make mutate-gate`; 300 minute cap | `mutation` |
 
 Qodana runs only in `release.yml`, on a tag push, with the repository secret `QODANA_TOKEN`. The
 git-hook gate itself (commit message rule, stamps, preflight probes) never runs hosted. Dependabot pull
-requests run every job on the runners with the label `dependabot-ci`.
+requests run every job but `mutation-test` on the runners with the label `dependabot-ci`.
 
 * **Unit job.** `test` is the job of ADR-44. The two nested-JSON tests run the decoder in a 1 MiB-stack
   thread (`in_small_stack` in `tests/sources/text_support.py`), because Python's recursion guard follows

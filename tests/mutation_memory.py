@@ -37,5 +37,8 @@ def limit_mutant_memory(mutant: str) -> int | None:
     if MUTANT_MARK not in mutant or not STATUS.exists():
         return None
     limit = data_size(STATUS.read_text(encoding="ascii")) + HEADROOM
-    resource.setrlimit(resource.RLIMIT_DATA, (limit, resource.getrlimit(resource.RLIMIT_DATA)[1]))
+    hard = resource.getrlimit(resource.RLIMIT_DATA)[1]
+    if hard != resource.RLIM_INFINITY:  # a soft limit above the hard one raises ValueError
+        limit = min(limit, hard)
+    resource.setrlimit(resource.RLIMIT_DATA, (limit, hard))
     return limit

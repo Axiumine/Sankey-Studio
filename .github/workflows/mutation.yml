@@ -3,8 +3,8 @@
 # change the code, the tests or the dependencies, and by hand from the Actions tab
 # (workflow_dispatch). Nothing requires it. See ADR-48.
 # It runs on runner3 only, under a 20 GB memory cap, and one run at a time (ADR-49): a mutant
-# that allocates without end once took all the memory of a runner host. A Dependabot pull request
-# runs it on the runners with the label dependabot-ci instead, under the same cap (ADR-50).
+# that allocates without end once took all the memory of a runner host. That holds for a Dependabot
+# pull request too.
 name: mutation
 
 on:
@@ -16,16 +16,13 @@ on:
 permissions: {}
 
 concurrency:
-  # One run at a time on runner3. A Dependabot run is on other runners and has a group per pull
-  # request: in the shared group a newer pending run would cancel it.
-  group: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && format('mutation-{0}', github.ref) || 'mutation' }}
-  cancel-in-progress: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
+  group: mutation
+  cancel-in-progress: false
 
 jobs:
   mutation-test:
     name: mutation-test (mutmut, score of at least 95)
-    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
-    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64","runner3"]') }}
+    runs-on: [self-hosted, Linux, X64, runner3]
     timeout-minutes: 300
     permissions:
       contents: read
