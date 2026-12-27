@@ -353,8 +353,14 @@ PUSH_PLANS: list[Case[list[str], Expected]] = [
 def test_plan_push_maps_each_remote_ref_to_its_tier_and_drops_deletes(
     case: Case[list[str], Expected],
 ) -> None:
-    plans = plan.plan_push(refs_of(*case.given))
+    plans = plan.plan_push(refs_of(*case.given), full=True)
     assert [(p.ref.remote_ref, p.tier, p.checks) for p in plans] == case.expected
+
+
+@pytest.mark.parametrize("remote", ["refs/heads/a", "refs/heads/main", "refs/tags/v1.0.0"])
+def test_without_the_full_switch_every_ref_needs_the_fast_check_only(remote: str) -> None:
+    ref = plan.PushedRef(remote, SHA_A, remote, ZERO)
+    assert plan.plan_push([ref]) == [plan.RefPlan(ref, plan.Tier.COMMIT, ("fast",))]
 
 
 def test_plan_push_handles_a_mixed_push_in_order() -> None:
@@ -364,7 +370,7 @@ def test_plan_push_handles_a_mixed_push_in_order() -> None:
         line("refs/heads/a", SHA_A, "refs/heads/main"),
         line("refs/tags/v2", SHA_B, "refs/tags/v2"),
     )
-    plans = plan.plan_push(refs)
+    plans = plan.plan_push(refs, full=True)
     assert [(p.ref.remote_ref, p.tier.value) for p in plans] == [
         ("refs/heads/a", "push"),
         ("refs/heads/main", "release"),
@@ -374,7 +380,7 @@ def test_plan_push_handles_a_mixed_push_in_order() -> None:
 
 def test_plan_push_keeps_the_pushed_ref_object_and_accepts_any_iterable() -> None:
     ref = plan.PushedRef("refs/heads/a", SHA_A, "refs/heads/a", ZERO)
-    (only,) = plan.plan_push(iter([ref]))
+    (only,) = plan.plan_push(iter([ref]), full=True)
     assert only.ref is ref
     assert only == plan.RefPlan(ref, plan.Tier.PUSH, PUSH_TIER)
 

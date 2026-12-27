@@ -1,12 +1,16 @@
-# Mutation testing on demand (mutmut 3.x over src/sankey_studio, score of at least 95), the same
-# make targets as the `mutation` check of the release gate. It takes a long time,
-# so it has no schedule and never runs on a push or a pull request: start it by hand from the
-# Actions tab (workflow_dispatch). Nothing requires it. See ADR-48.
+# Mutation testing (mutmut 3.x over src/sankey_studio, score of at least 95), the same make targets
+# as the `mutation` check of the release gate. It takes a long time: it runs on pull requests that
+# change the code, the tests or the dependencies, and by hand from the Actions tab
+# (workflow_dispatch). Nothing requires it. See ADR-48.
 # It runs on runner3 only, under a 20 GB memory cap, and one run at a time (ADR-49): a mutant
-# that allocates without end once took all the memory of a runner host.
+# that allocates without end once took all the memory of a runner host. That holds for a Dependabot
+# pull request too.
 name: mutation
 
 on:
+  pull_request:
+    branches: ["main"]
+    paths: ["src/**", "tests/**", "pyproject.toml", "uv.lock", "Makefile", "scripts/mutation_gate.py"]
   workflow_dispatch:
 
 permissions: {}

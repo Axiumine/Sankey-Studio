@@ -35,11 +35,12 @@ Package name: `sankey-studio` (<https://pypi.org/project/sankey-studio/>).
 1. Pick the version (SemVer; `0.x` while the API and the stored formats may still change). Set it in
    `pyproject.toml` and move the `[Unreleased]` entries of [CHANGELOG.md](../CHANGELOG.md) under
    `## [X.Y.Z] - YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it.
-2. Commit (`chore(release): X.Y.Z`) and push `main`. The push gate runs the full release tier
-   (`make gate-release` runs it by hand, it needs your replica set).
+2. Commit (`chore(release): X.Y.Z`) and get it onto `main`: the workflows of its pull request run
+   the gates (`make gate-release` also runs them by hand, it needs your replica set).
 3. Tag the same commit and push the tag. A signed tag is preferred:
    `git tag -s vX.Y.Z -m "Sankey Studio X.Y.Z"` then `git push origin vX.Y.Z`.
-4. Watch the run in the Actions tab. `build` checks that the tag equals the version in
+4. Watch the run in the Actions tab. `qodana` needs the repository secret `QODANA_TOKEN`, and
+   `testpypi` waits for it. `build` checks that the tag is on `main` and equals the version in
    `pyproject.toml`, builds the sdist and the wheel, runs `twine check --strict` and starts the
    installed wheel; `testpypi` uploads; `pypi` waits for your approval, then uploads.
 5. Between `testpypi` and `pypi`, try the TestPyPI files in a clean environment:

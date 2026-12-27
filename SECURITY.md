@@ -77,12 +77,12 @@ Out of scope:
 
 Hosted workflows run lint, strict typing, the code caps, the unit tests with the coverage gate, the memory
 budgets, the browser and real-MongoDB end-to-end tests, Semgrep and Trivy on every push to `main` and every pull
-request (mutation testing runs there only when started by hand), on the maintainer's self-hosted runners; other workflows publish releases, run Trivy
+request (mutation testing on the pull requests that change code, tests or dependencies), on the maintainer's self-hosted runners; other workflows publish releases, run Trivy
 weekly, run CodeQL, run the OpenSSF Scorecard and fuzz the parsers. Nothing requires any of them to pass. The
-maintainer's git hooks run the full set of checks before a commit or push, and only they run Qodana and the
-replica-set tests:
-strict typing, a test suite with 100% line and branch coverage and a mutation-score gate, and, before
-`main` or a tag is pushed, Semgrep (with project rules against MongoDB writes, shell and dynamic
+maintainer's git hooks run the fast ones before a commit or push; Qodana runs when a release tag is pushed. The
+checks are:
+strict typing, a test suite with 100% line and branch coverage and a mutation-score gate,
+the replica-set tests, Semgrep (with project rules against MongoDB writes, shell and dynamic
 code, secrets in logs and unsafe frontend patterns), Trivy on the locked dependencies, and Qodana. CodeQL scans the Python and JavaScript code and the workflow files.
 See [docs/quality.md](docs/quality.md), [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [assurance case](docs/assurance-case.md), which lists the threats, the controls and the known gaps.

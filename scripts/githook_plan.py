@@ -27,8 +27,10 @@ Tiers are cumulative groups of checks (``release`` is everything):
 * ``main``     push + security
 * ``release``  main + e2e-mongo, e2e-mongo-rs, qodana, mutation
 
-A pushed ref needs the ``release`` tier when its REMOTE name is ``refs/heads/main`` or starts
-with ``refs/tags/``, and the ``push`` tier otherwise. Deletions need nothing.
+The pre-push hook requires the ``commit`` tier only, whatever is pushed: the hooks stay light and
+CI runs the rest. With ``SANKEY_GATE_FULL=1`` it requires the whole tier of the pushed ref: the
+``release`` tier when the REMOTE name is ``refs/heads/main`` or starts with ``refs/tags/``, and the
+``push`` tier otherwise. Deletions need nothing.
 """
 
 from __future__ import annotations
@@ -239,12 +241,15 @@ class RefPlan:
     checks: tuple[str, ...]
 
 
-def plan_push(refs: Iterable[PushedRef]) -> list[RefPlan]:
-    """The checks each non-delete ref needs; deletions are left out."""
+def plan_push(refs: Iterable[PushedRef], *, full: bool = False) -> list[RefPlan]:
+    """The checks each non-delete ref needs; deletions are left out.
+
+    ``commit`` tier for every ref, or the tier of the ref's remote name when ``full``.
+    """
     plans = []
     for ref in refs:
         if ref.is_delete:
             continue
-        tier = tier_for_remote_ref(ref.remote_ref)
+        tier = tier_for_remote_ref(ref.remote_ref) if full else Tier.COMMIT
         plans.append(RefPlan(ref, tier, TIER_CHECKS[tier]))
     return plans

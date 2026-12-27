@@ -25,7 +25,8 @@ concurrency:
 jobs:
   fuzz:
     name: Fuzz the parsers
-    runs-on: [self-hosted, Linux, X64]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 60
     permissions:
       contents: read

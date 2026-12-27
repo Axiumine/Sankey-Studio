@@ -29,6 +29,7 @@ from sankey_studio.config import BootstrapConfig
 from sankey_studio.models import AppSettings, MongoConnection
 from sankey_studio.mongo import MongoClients
 from sankey_studio.sources.base import SourceContext
+from tests.mutation_memory import limit_mutant_memory
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -43,6 +44,11 @@ REAL_MONGO_ENV = "SANKEY_TEST_MONGO_URI"
 REAL_MONGO_RS_ENV = "SANKEY_TEST_MONGO_RS_URI"
 #: marker -> the one SANKEY_* variable a test with that marker may see
 REAL_MONGO_MARKERS = {"mongo": REAL_MONGO_ENV, "mongo_rs": REAL_MONGO_RS_ENV}
+
+
+def pytest_configure() -> None:
+    """A mutant's own process gets a memory limit (tests/mutation_memory.py)."""
+    limit_mutant_memory(os.environ.get("MUTANT_UNDER_TEST", ""))
 
 
 @pytest.fixture(autouse=True)

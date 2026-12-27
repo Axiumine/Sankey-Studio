@@ -102,7 +102,8 @@ These are enforced by tools, so a change that breaks them cannot be merged. The 
 ## Commits and the git hooks
 
 `make hooks` (run by `make sync`) enables the hooks in `.githooks`: `pre-commit` runs lint, typecheck
-and caps; `pre-push` runs the full gates. They are described in [Git hooks](README.md#git-hooks).
+and caps; `pre-push` checks the commit messages
+and runs the same three; CI runs the other gates on the pull request. The hooks are described in [Git hooks](README.md#git-hooks).
 
 Commit messages follow `<type>(<scope>)!: <subject>` (types `feat fix chore docs refactor perf test
 build ci style`; the scopes are listed in [Commit policy](README.md#commit-policy)); subject at most

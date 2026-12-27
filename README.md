@@ -346,7 +346,7 @@ make check    # lint, typecheck, caps, cov, memray
 | `make test` | Unit tests: `pytest -m "not memory and not e2e"` |
 | `make e2e` | End-to-end tests: the real app and real Chrome (`pytest -m "e2e and not mongo and not mongo_rs"`) |
 | `make e2e-mongo` | The same flows against a real MongoDB, then the mongo-marked unit tests (needs `SANKEY_TEST_MONGO_URI`) |
-| `make e2e-mongo-rs` | The same flows against a replica set you run yourself (needs `SANKEY_TEST_MONGO_RS_URI`; the hooks run it as the `e2e-mongo-rs` check for `main` and tags) |
+| `make e2e-mongo-rs` | The same flows against a replica set you run yourself (needs `SANKEY_TEST_MONGO_RS_URI`; CI runs it against a set of its own, `make gate-release` against yours) |
 | `make cov` | Unit tests with coverage; fails below 100% line and branch of `src/sankey_studio` |
 | `make memray` | Memory-budget tests (pytest-memray) |
 | `make profile` | Whole-pipeline memory profile and flamegraph in `.memray/` |
@@ -439,8 +439,11 @@ its `make` target, one at a time.
 |---|---|---|
 | `commit-msg` | every commit and merge commit | the message format above |
 | `pre-commit`, `pre-merge-commit` | commit, amend, clean `merge --no-ff` | `fast`: `make lint`, `make typecheck`, `make caps` on the tree about to be committed |
-| `pre-push` | push of any ref except `main` and tags | the messages of the new commits, then `fast`, `cov`, `memray`, `e2e` |
-| `pre-push` | push whose remote ref is `refs/heads/main` or `refs/tags/*` | the same, plus `security` (Semgrep, Trivy), `e2e-mongo`, `e2e-mongo-rs` (your replica set), `qodana` and `mutation` |
+| `pre-push` | any push | the messages of the new commits, then `fast` |
+| `pre-push` with `SANKEY_GATE_FULL=1` | a full gate on request | `fast`, `cov`, `memray`, `e2e`; for `main` and tags also `security` (Semgrep, Trivy), `e2e-mongo`, `e2e-mongo-rs` (your replica set), `qodana` and `mutation` |
+
+The hooks stay light: the suites, the scanners and mutation testing run in the hosted workflows on every
+pull request, and Qodana when a release tag is pushed.
 
 * **Stamps.** A check that passed on a tree leaves `hook-stamps/<check>/<key>` in the git common
   directory (`.git/` in an ordinary clone). It is written only after every step exited 0, no test was
@@ -454,7 +457,7 @@ its `make` target, one at a time.
   `make preflight-docker` (Docker answers), `preflight-qodana` (`QODANA_TOKEN` is set) and
   `preflight-rs` (your replica set answers), each only when a check that needs it is still to run.
   A failing probe refuses the push at once, before `cov` and `e2e` spend 25 minutes.
-* **A push runs the missing checks itself**, in the foreground, so it can take many minutes. Pushing
+* **A push runs the missing checks itself**, in the foreground, so a full one can take many minutes. A full push of
   `main` or a tag also runs the mutation run (about 19 minutes in the last local run, unverified); the figures are in
   [docs/quality.md](https://github.com/Axiumine/Sankey-Studio/blob/main/docs/quality.md#git-hooks). The push needs a clean working tree whose HEAD is
   the pushed commit; otherwise the hook refuses before it runs anything and says what to do (check

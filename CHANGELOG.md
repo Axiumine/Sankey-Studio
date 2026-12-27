@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The git hooks run only lint, types and code caps (plus the commit messages on push); the suites, scanners, the replica-set tests and mutation testing run on pull requests, Qodana on a release tag (ADR-50). `SANKEY_GATE_FULL=1 git push` runs the former full gate.
+- Dependabot pull requests run every job but the mutation run on the runners with the label `dependabot-ci`.
 - The hosted mutation run (`mutation.yml`) runs on `runner3` only, one at a time, and `make mutate` is capped at 20 GB of memory (ADR-49).
 - The MongoDB service container of `ci-e2e.yml` sets `GLIBC_TUNABLES=glibc.pthread.rseq=1`: without it MongoDB 8 does not start on the Linux kernel of the runners.
 - GitHub Actions jobs run on the maintainer's self-hosted runners instead of GitHub's (ADR-49). Only the Scorecard job and the two upload jobs of `release.yml` stay on GitHub runners. The MongoDB service container of `ci-e2e.yml` uses a free loopback port, `scripts/trivy.sh` runs its container as `0:0` where Docker runs without root (`TRIVY_DOCKER_USER=UID:GID` overrides it), and the ClusterFuzzLite jobs serve the rootless Docker socket to their containers.

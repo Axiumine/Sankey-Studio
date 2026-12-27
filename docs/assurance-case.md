@@ -203,7 +203,7 @@ Other weaknesses:
   resolves at install time; the lock protects the maintainer's test and scan runs, not a user's
   environment and not the release build (see "Build tools" below).
 * **Scanners.** `make security` (Semgrep with the project rules and registry packs, Trivy on the
-  lock, secrets, misconfiguration and licences) runs in the pre-push gate for `main` and tags, with
+  lock, secrets, misconfiguration and licences) runs on every pull request, with
   the scanner images pinned by version tag (not by digest). Trivy reports HIGH and CRITICAL
   vulnerabilities that have a fix. `.trivyignore` has no entries. See
   [quality.md](quality.md#scanners). The `ci-security.yml` workflow runs Semgrep and Trivy through the same
@@ -234,7 +234,7 @@ Other weaknesses:
   Both use `permissions: {}` at the top, pinned actions and no secret. GitHub stops scheduled workflows
   after 60 days without activity in the repository. Neither runs the tests.
 * **Hosted test workflows.** `ci.yml`, `ci-e2e.yml` and `ci-security.yml` run on a push to `main`, on pull
-  requests and on demand; `mutation.yml` runs only on demand ([ADR-44](decisions.md#adr-44-a-hosted-ci-job-runs-the-unit-tests),
+  requests and on demand; `mutation.yml` runs on pull requests that change code, tests or dependencies ([ADR-44](decisions.md#adr-44-a-hosted-ci-job-runs-the-unit-tests),
   [ADR-48](decisions.md#adr-48-hosted-ci-runs-the-browser-memory-and-mongodb-suites-and-the-scanners)). They use
   `permissions: {}` at the top, `contents: read` in each job, pinned actions, no secret and no cache, and none runs on
   `pull_request_target`. They run on the maintainer's self-hosted runners ([ADR-49](decisions.md#adr-49-github-actions-jobs-run-on-the-maintainers-self-hosted-runners)),
