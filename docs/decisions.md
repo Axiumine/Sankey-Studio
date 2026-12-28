@@ -66,7 +66,9 @@ Contents
 | [ADR-46](#adr-46-connection-strings-live-in-credentialsjson) | Connection strings live in credentials.json |
 | [ADR-47](#adr-47-fuzzing-runs-in-clusterfuzzlite-from-testsfuzz) | Fuzzing runs in ClusterFuzzLite from tests/fuzz |
 | [ADR-48](#adr-48-hosted-ci-runs-the-browser-memory-and-mongodb-suites-and-the-scanners) | Hosted CI runs the browser, memory and MongoDB suites and the scanners |
+| [ADR-49](#adr-49-github-actions-jobs-run-on-the-maintainers-self-hosted-runners) | GitHub Actions jobs run on the maintainer's self-hosted runners |
 | [ADR-50](#adr-50-the-git-hooks-run-only-the-fast-check-the-workflows-run-the-gates) | The git hooks run only the fast check; the workflows run the gates |
+| [ADR-51](#adr-51-the-qodana-token-is-read-from-infisical-with-oidc) | The Qodana token is read from Infisical with OIDC |
 
 ## ADR-01 Storage protocol and graph ids
 
@@ -1051,3 +1053,19 @@ Three kinds of job stay on a GitHub runner:
 
 **Accepted risks.** A push reaches the remote before the suites have run. A mutation run on a pull request can occupy a runner for hours. The replica set of the job has no authentication and is not the maintainer's cluster, so what only that cluster shows is seen by a full push only.
 
+## ADR-51 The Qodana token is read from Infisical with OIDC
+
+**Status.** Refines [ADR-50](#adr-50-the-git-hooks-run-only-the-fast-check-the-workflows-run-the-gates): the `qodana` job of `release.yml` keeps its place, only the source of its token changes.
+
+**Context.** ADR-50 made Qodana run in `release.yml` with a repository secret `QODANA_TOKEN`. The owner wants no token on GitHub: the token lives in the maintainer's Infisical (`infisical.tdweb.it`), as it does for the other repositories of the organisation, and is rotated there.
+
+**Decision.**
+
+* The `qodana` job has `id-token: write`, and `Infisical/secrets-action` (pinned by commit) logs in to Infisical with GitHub's OIDC token as the machine identity `github-sankey-studio`, then reads the one secret `QODANA_TOKEN` into the environment of the later steps. The coverage (`make cov`) runs before that step, so no test or install step sees the token.
+* The identity has OIDC Auth only (no client secret exists), is Viewer on the project `Sankey Studio`, and trusts only the immutable subject of this repository for a `v*` tag. The address and CA of the server are the organisation secrets `INFISICAL_URL` and `INFISICAL_CA_CERTS`; the identity, the project, the environment and the folder are repository or organisation variables. None of them is a credential.
+* A missing setting fails the job at its first step and names it: a release is not uploaded without the scan.
+* By hand (`make qodana`, the full gate), `scripts/qodana.sh` reads the token with the Infisical Python SDK (`scripts/qodana_token.py`, Universal Auth, the `infisical` dependency group) when the `INFISICAL_*` settings are set, else from the environment or `.env`. OIDC cannot run on a computer: it needs the identity token of a running job.
+
+**Why.** One place holds and rotates the token, and a workflow or a fork has no GitHub secret to read. A token read by a branch run is refused by the identity's subject.
+
+**Accepted risks.** Nothing in the repository proves that the identity's trust (subject, audience) matches what GitHub sends: the first tag is the first real login. A tag pushed while Infisical or the runner is down cannot be released until they are back. The runners that run the job are persistent (ADR-49), so the masked token passes through a machine that other jobs share.

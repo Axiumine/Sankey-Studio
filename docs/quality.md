@@ -36,7 +36,7 @@ Contents
 | Mutation | `make mutate`, `make mutate-gate` | mutmut 3.x score of at least 95 | `mutation.yml`: pull requests that change code, tests or dependencies |
 | Semgrep | `make semgrep-test`, `make semgrep` | rule tests green, no finding in `src` and `scripts` | `ci-security.yml` |
 | Trivy | `make trivy` | no fixed HIGH or CRITICAL vulnerability in the runtime packages of `uv.lock`, no secret, no misconfiguration | `ci-security.yml` |
-| Qodana | `make qodana` | Ultimate Plus inspection; needs `QODANA_TOKEN` in a local `.env` | `release.yml`: a tag push; needs the repository secret `QODANA_TOKEN` |
+| Qodana | `make qodana` | Ultimate Plus inspection; needs `QODANA_TOKEN` (Infisical, the environment or `.env`) | `release.yml`: a tag push; reads the token from Infisical with OIDC |
 | Aggregates | `make check`, `make ci`, `make full` | `check` = lint typecheck caps cov memray; `ci` = check plus security and e2e; `full` = ci plus mutate, mutate-gate and qodana | none: for a human at a terminal |
 
 The gate and the hosted jobs fail on any skipped test, so a missing browser or database cannot turn a gate green (see
@@ -183,7 +183,8 @@ rendering) under `memray run`, prints `memray stats` and writes a flamegraph to
   `TRIVY_OFFLINE=1` reuses the cached database. The weekly GitHub Actions job `trivy-weekly.yml` runs the
   same script. Do not add or bump dependencies casually.
 * **Qodana** (`make qodana`) runs the JetBrains Ultimate Plus linter in Docker through
-  `scripts/qodana.sh`. It reads `QODANA_TOKEN` from a local `.env` (copy `.env.example`; `.env` is
+  `scripts/qodana.sh`. It reads `QODANA_TOKEN` from Infisical when the machine is set up for it
+  (next bullet), else from the process environment or a local `.env` (copy `.env.example`; `.env` is
   gitignored), keeps it in the process environment only, never prints it and uploads results to
   Qodana Cloud. Never read, print or copy `.env`. A missing token is a non-zero exit (2), so the
   `qodana` check of the hooks fails closed. Run `make cov` first (the `qodana` check does, right
@@ -194,6 +195,25 @@ rendering) under `memray run`, prints `memray stats` and writes a flamegraph to
   `bootstrap` of `qodana.yaml` builds a fresh venv with `uv sync` in the container, into
   `.qodana/venv`; the script mounts that over `/data/project/.venv` and names its python in
   `QODANA_PYTHON_PATH`. The host `.venv` is never touched.
+* **QODANA_TOKEN from Infisical.** The token lives in a self-hosted Infisical, not in a GitHub secret. In the
+  release workflow the job logs in with GitHub's OIDC token as a machine identity (`Infisical/secrets-action`,
+  [release.md](release.md#qodana-and-infisical)), and the token is an environment variable of the later steps; the
+  script finds it there. By hand, `scripts/qodana.sh` asks `scripts/qodana_token.py`, which reads it with the
+  Infisical Python SDK as a machine identity with Universal Auth (OIDC needs a job's identity token, so it cannot
+  run on a computer). The SDK is the `infisical` dependency group of `pyproject.toml`, not a runtime or `dev`
+  dependency: `make sync` does not install it, and the script runs `uv run --locked --only-group infisical` only
+  when the settings below are all set. Settings, all five or none: `INFISICAL_URL` (`https://`; `http://` only on a
+  loopback address), `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, `INFISICAL_PROJECT_ID`,
+  `INFISICAL_ENVIRONMENT` (the slug, not the display name); optional `INFISICAL_SECRET_PATH` (default `/`) and
+  `INFISICAL_TIMEOUT_SECONDS` (default 30). They come from the environment, then the `.env` of the tree, then the
+  `.env` of the main working tree, so a worktree needs no `.env` of its own (only these names are taken from a
+  `.env`). Rules: with the settings set, the token of Infisical wins over `QODANA_TOKEN` of the environment and
+  `.env`; with none of them, or with no `QODANA_TOKEN` in the folder, those stay in use; a connection that is set
+  but unusable (part of the settings, a refused identity, an unreachable server, a timeout, a hidden value) stops
+  the run with exit 2 and the cause, and never falls back to an old token. Certificate verification stays on; for
+  the server's own CA the script points `requests` at the CA bundle of the machine (`REQUESTS_CA_BUNDLE`, only
+  while it asks). No message holds the token, the client secret or what the server answered; the token is not a
+  command-line argument. `make preflight-qodana` (`scripts/qodana.sh --check`) does the read.
 * **Docker.** Docker is used only through `make semgrep`, `make semgrep-test`, `make trivy`,
   `make qodana`, `make mongo-up`, `make mongo-down` and `make mongo-absent` (the `e2e-mongo` check of
   the hooks runs the last three itself).
@@ -289,7 +309,7 @@ cancels the older one; a run on `main` is never cancelled.
 | `ci-security.yml` | `trivy` | `make trivy` | `security` |
 | `mutation.yml` | `mutation-test` | `make mutate MUTATE_CHILDREN=4` under a 20 GB memory cap on `runner3`, then `make mutate-gate`; 300 minute cap | `mutation` |
 
-Qodana runs only in `release.yml`, on a tag push, with the repository secret `QODANA_TOKEN`. The
+Qodana runs only in `release.yml`, on a tag push, with `QODANA_TOKEN` read from Infisical through GitHub's OIDC token ([release.md](release.md#qodana-and-infisical)). The
 git-hook gate itself (commit message rule, stamps, preflight probes) never runs hosted. Dependabot pull
 requests run every job but `mutation-test` on the runners with the label `dependabot-ci`.
 

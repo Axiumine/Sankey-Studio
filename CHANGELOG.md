@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The `qodana` job of `release.yml` reads `QODANA_TOKEN` from Infisical with GitHub's OIDC token (`Infisical/secrets-action`) instead of a repository secret, so no token is stored on GitHub ([ADR-51](docs/decisions.md#adr-51-the-qodana-token-is-read-from-infisical-with-oidc), [docs/release.md](docs/release.md#qodana-and-infisical)). It fails at once, naming the setting, when one of the Infisical settings is missing.
+- `scripts/qodana.sh` can read `QODANA_TOKEN` from a self-hosted Infisical with the Infisical Python SDK (`scripts/qodana_token.py`; [docs/quality.md](docs/quality.md#scanners)), for `make qodana` and the full gate by hand. Set `INFISICAL_URL`, `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, `INFISICAL_PROJECT_ID` and `INFISICAL_ENVIRONMENT` (optionally `INFISICAL_SECRET_PATH`, `INFISICAL_TIMEOUT_SECONDS`) in the environment or `.env`, or in the `.env` of the main working tree for a worktree. The token of Infisical wins over `QODANA_TOKEN`; with no setting the environment and `.env` work as before; a connection that is set but fails stops the run (exit 2). The SDK is a new `infisical` dependency group (`infisicalsdk`), outside the runtime and `dev` trees.
+
 ### Changed
 
+- `certifi` 2026.10.18 to 2026.11.20 in `uv.lock` (development only, through `httpx`): `infisicalsdk` requires 2026.10.19 or later.
 - The git hooks run only lint, types and code caps (plus the commit messages on push); the suites, scanners, the replica-set tests and mutation testing run on pull requests, Qodana on a release tag (ADR-50). `SANKEY_GATE_FULL=1 git push` runs the former full gate.
 - Dependabot pull requests run every job but the mutation run on the runners with the label `dependabot-ci`.
 - The hosted mutation run (`mutation.yml`) runs on `runner3` only, one at a time, and `make mutate` is capped at 20 GB of memory (ADR-49).

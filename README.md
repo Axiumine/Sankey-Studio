@@ -398,10 +398,10 @@ for that reason.
   and the source write-back, both under `storage/`,
   no unsafe HTML or JavaScript sinks, no secrets in logs, no outbound HTTP, ...), run in Docker.
 * **Trivy** for dependencies, secrets, misconfigurations and licences, run in Docker.
-* **Qodana Ultimate Plus**: needs a `QODANA_TOKEN` in a local `.env`. Copy `.env.example` to `.env`
-  and fill the value in yourself; the file is gitignored, and `scripts/qodana.sh` reads the token
-  into its own process without printing it. Pushing `main` or a tag runs it, so that push fails
-  without the token.
+* **Qodana Ultimate Plus** runs in the release workflow, on a `vX.Y.Z` tag, with its `QODANA_TOKEN` read from
+  Infisical through GitHub's OIDC token ([docs/release.md](docs/release.md#qodana-and-infisical)). `make qodana`
+  runs it by hand: `scripts/qodana.sh` takes the token from Infisical (the `INFISICAL_*` settings), else from the
+  environment or a gitignored `.env` (copy `.env.example`), into its own process, without printing it.
 * **Git hooks** that run every gate above before a commit or a push, with stamps so that a check
   never runs twice on the same tree ([Commit policy](#commit-policy)).
 
