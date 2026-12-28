@@ -48,6 +48,11 @@ Contents
 
 The published wheel declares exactly these ten, as lower bounds. The rest:
 
+* **The `infisical` group** is `[dependency-groups].infisical`: `infisicalsdk` (with `boto3`, `requests` and a few others
+  behind it). Only `scripts/qodana_token.py` uses it, to read `QODANA_TOKEN` from Infisical
+  ([quality.md](quality.md#scanners)). It is outside `dev`, so `make sync` and the test and type-check environments do
+  not install it; `scripts/qodana.sh` installs it with `uv run --locked --only-group infisical`, and only when the
+  Infisical settings are set. Like `dev`, it is not published and Trivy does not scan it.
 * **Development packages** are in `[dependency-groups].dev`: ruff, mypy, pytest, pytest-cov,
   pytest-memray, memray, httpx, httpx2, mongomock, mutmut and playwright (`pytest-memray` and
   `memray` only on Linux and macOS). A dependency group is not part of the published package, so
@@ -258,8 +263,8 @@ fixed version, raises no alert.
 
 `qodana.yaml` switches on the dependency licence audit (`CheckDependencyLicenses`) and the
 vulnerable-library inspection (`VulnerableLibrariesGlobal`) and sets the failure thresholds of
-critical, high and moderate problems to 0. It runs in the same push gate as Trivy, needs
-`QODANA_TOKEN` in a local `.env`, and a push without the token fails. The same file lists `uv.lock`
+critical, high and moderate problems to 0. It runs only in the release workflow, on a `vX.Y.Z` tag, with
+`QODANA_TOKEN` from Infisical, and a release without the token fails. The same file lists `uv.lock`
 among the paths excluded from the analysis, and no test shows that a forbidden licence or a
 vulnerable package among the Python dependencies would fail the check. So the Trivy scan above is
 the only dependency check of `uv.lock` that this page can describe as running.

@@ -29,7 +29,7 @@ Contents
   through the process environment). Neither is needed to run or build the application, to run the
   unit suite or to run the main end-to-end suite; they are needed by two checks of the gate that
   runs when `main` or a tag is pushed, and by the two preflight probes that look for them first.
-* The project has no PyPI token and no GitHub Actions secret. Releases use PyPI trusted publishing
+* The project has no PyPI token and no GitHub secret that holds a credential. The release workflow reads two organisation secrets that are not credentials, `INFISICAL_URL` (an address) and `INFISICAL_CA_CERTS` (a CA certificate), and repository variables; Infisical logs the Qodana job in with GitHub's OIDC token ([release.md](release.md#qodana-and-infisical)). Releases use PyPI trusted publishing
   (OIDC), so no publishing credential is stored in the repository or in the GitHub settings.
 * The checks that guard against secrets are Trivy, Semgrep (the registry pack `p/secrets` and two
   project rules), unit and end-to-end tests that scan responses and logs for a test password, and
@@ -50,7 +50,7 @@ Contents
 
 | Secret | What it opens | Where it lives | Used by |
 |---|---|---|---|
-| `QODANA_TOKEN` | The Qodana Cloud project token for the Ultimate Plus licence; results are uploaded to Qodana Cloud | `.env` at the repository root of the lead maintainer's checkout (gitignored), or the process environment. `.env.example` names the key with an empty value | `scripts/qodana.sh` (`make qodana`, `make preflight-qodana`) and the `qodana` check of a push of `main` or a tag |
+| `QODANA_TOKEN` | The Qodana Cloud project token for the Ultimate Plus licence; results are uploaded to Qodana Cloud | Infisical (`infisical.tdweb.it`, project `Sankey Studio`, Production, `/`). By hand, also `.env` at the repository root of the lead maintainer's checkout (gitignored) or the process environment; `.env.example` names the key with an empty value | `scripts/qodana.sh`: the `qodana` job of `release.yml` (GitHub OIDC, [release.md](release.md#qodana-and-infisical)), `make qodana` and `make preflight-qodana` |
 | `SANKEY_TEST_MONGO_RS_URI` | A MongoDB user on a replica set that the maintainer runs. The tests use only the database named in the URI path, which must be empty | The process environment, else the same `.env` ([e2e.md](e2e.md#replica-set) shows the form; `.env.example` does not list this key) | `tests/e2e/mongo_rs` (`make e2e-mongo-rs`, `make preflight-rs`) and the `e2e-mongo-rs` check of a push of `main` or a tag |
 
 Day-to-day work needs neither. The unit tests use mongomock, an autouse guard removes the `SANKEY_*`
@@ -273,7 +273,7 @@ Where each one is revoked and where its replacement goes:
 
 | Secret | Revoke at the issuer | Put the replacement |
 |---|---|---|
-| `QODANA_TOKEN` | Qodana Cloud, where the token was created (the project and its token; see `.env.example`) | In `.env`, replacing the old value |
+| `QODANA_TOKEN` | Qodana Cloud, where the token was created (the project and its token; see `.env.example`) | In Infisical, replacing the old value of the secret (or in `.env`) |
 | `SANKEY_TEST_MONGO_RS_URI` | The replica set: change the password of the test user, or remove the user | In `.env` or the environment, replacing the old value |
 | Trusted publisher | The publishing settings of the PyPI and TestPyPI projects: delete the publisher entry | Register the publisher again once the cause is understood |
 | A maintainer's GitHub or PyPI account | The service: end all sessions, change the password, replace the second factor, review the account's tokens and keys | The account owner |

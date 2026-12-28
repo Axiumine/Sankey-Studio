@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
-# Run Qodana (Ultimate Plus) on this project.
+# Run Qodana (Ultimate Plus) on this project. It runs on a `vX.Y.Z` tag in the release workflow (where
+# QODANA_TOKEN comes from Infisical through OIDC, docs/release.md) and by hand with `make qodana`.
 #
-# The licence token QODANA_TOKEN is read from .env (see .env.example) into THIS process only.
-# It is never printed, never written to a file and never put on a command line; the qodana CLI
-# picks it up from the environment. Results upload to Qodana Cloud when the token is valid.
+# The licence token QODANA_TOKEN is read into THIS process only: from Infisical when this machine is
+# set up for it (the INFISICAL_* settings, scripts/qodana_token.py), else from the environment or .env
+# (see .env.example). It is never printed, never written to a file and never put on a command line;
+# the qodana CLI picks it up from the environment. Results upload to Qodana Cloud when the token is valid.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,8 +17,34 @@ if [ -f .env ]; then
   . ./.env
   set +a
 fi
+
+# Infisical (the SDK, in the `infisical` dependency group) answers first when the INFISICAL_* settings are
+# all set, in the environment, in .env or in the .env of the main working tree (a worktree has none of
+# its own): its token wins over the environment and .env. With no such setting, or when its folder holds
+# no QODANA_TOKEN, those stay as they are. A connection that is set but fails stops the run: an old token
+# in .env must not hide a refused identity. Status 3 of the helper means "nothing to use there".
+from_infisical() {
+  local status=0
+  # UV_LOCKED=0: the hooks set UV_LOCKED=1, which uv warns about next to --no-project
+  UV_LOCKED=0 uv run --no-project --python 3.14 python scripts/qodana_token.py --configured || status=$?
+  [ "$status" -eq 0 ] || return "$status"
+  uv run --locked --only-group infisical python scripts/qodana_token.py
+}
+infisical_status=0
+infisical_token="$(from_infisical)" || infisical_status=$?
+case "$infisical_status" in
+  0) QODANA_TOKEN="$infisical_token" ;;
+  3) ;;
+  *)
+    echo "QODANA_TOKEN could not be read from Infisical (see above); fix the INFISICAL_* settings or unset them." >&2
+    exit 2
+    ;;
+esac
+unset infisical_token infisical_status INFISICAL_URL INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET \
+  INFISICAL_PROJECT_ID INFISICAL_ENVIRONMENT INFISICAL_SECRET_PATH INFISICAL_TIMEOUT_SECONDS
+
 if [ -z "${QODANA_TOKEN:-}" ]; then
-  echo "QODANA_TOKEN is not set: put it in .env (see .env.example)." >&2
+  echo "QODANA_TOKEN is not set: put it in Infisical (INFISICAL_* settings) or in .env (see .env.example)." >&2
   exit 2
 fi
 export QODANA_TOKEN

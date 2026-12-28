@@ -65,6 +65,11 @@ dev = [
   # Browser end-to-end tests (tests/e2e); uses system Chrome or the bundled Chromium.
   "playwright>=1.50",
 ]
+# Reads QODANA_TOKEN from Infisical for scripts/qodana.sh (scripts/qodana_token.py). Not installed by
+# `make sync`: only `uv run --group infisical` pulls it, and only when the Infisical settings are set.
+infisical = [
+  "infisicalsdk>=1.4.1",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sankey_studio"]
@@ -187,6 +192,12 @@ ignore_missing_imports = true
 # atheris is installed only in the ClusterFuzzLite image (.clusterfuzzlite/), never in the project
 # environment, and ships no stubs; only the tests/fuzz/*_fuzzer.py entry points import it.
 module = ["atheris"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# infisical_sdk is in the `infisical` dependency group only (scripts/qodana_token.py imports it lazily)
+# and ships no py.typed: every value it returns is Any.
+module = ["infisical_sdk.*"]
 ignore_missing_imports = true
 
 # --------------------------------------------------------------------------- pytest

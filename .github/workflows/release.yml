@@ -1,6 +1,6 @@
 # Publishes a release to PyPI when a version tag is pushed. The code was checked by the workflows of
 # its pull request, so the tag must be a commit of main; the one check that runs only here is Qodana
-# (it needs the repository secret QODANA_TOKEN, and nothing is uploaded without it). Then the
+# (its token is read from Infisical with GitHub's OIDC token, and nothing is uploaded without it). Then the
 # distribution is built, smoke-tested and uploaded. See docs/release.md.
 name: release
 
@@ -58,6 +58,11 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # QODANA_TOKEN is in Infisical only, never in a GitHub secret: the job logs in there with GitHub's OIDC token, as the
+  # machine identity that INFISICAL_IDENTITY_ID names, and reads that one secret (docs/release.md, ADR-51). The address
+  # and the CA of the server are the organisation secrets INFISICAL_URL and INFISICAL_CA_CERTS; the rest are the
+  # variables INFISICAL_IDENTITY_ID, INFISICAL_PROJECT_ID, INFISICAL_ENVIRONMENT and, when the secret is not at the
+  # root, INFISICAL_SECRET_PATH. A setting that is missing fails the job: a release is not published without the scan.
   qodana:
     name: Qodana
     needs: build
@@ -65,11 +70,30 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+      # The OIDC token Infisical checks: it says the job runs for a tag of this repository.
+      id-token: write
     env:
       UV_NO_CACHE: "1"
       QODANA_CLI_VERSION: 2026.3.4
       QODANA_CLI_SHA256: 1e44b08a7dee25a0140bc334a12ca4456b29e01b903982befd88cea315aca5e5
     steps:
+      - name: The settings of Infisical are all set
+        env:
+          URL: ${{ secrets.INFISICAL_URL }}
+          IDENTITY: ${{ vars.INFISICAL_IDENTITY_ID }}
+          PROJECT: ${{ vars.INFISICAL_PROJECT_ID }}
+          ENVIRONMENT: ${{ vars.INFISICAL_ENVIRONMENT }}
+        run: |
+          missing=""
+          [ -n "$URL" ] || missing="$missing INFISICAL_URL (secret)"
+          [ -n "$IDENTITY" ] || missing="$missing INFISICAL_IDENTITY_ID"
+          [ -n "$PROJECT" ] || missing="$missing INFISICAL_PROJECT_ID"
+          [ -n "$ENVIRONMENT" ] || missing="$missing INFISICAL_ENVIRONMENT"
+          if [ -n "$missing" ]; then
+            echo "::error::Qodana cannot read its token: set$missing (docs/release.md)."
+            exit 1
+          fi
+
       - name: Check out the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,9 +123,31 @@ jobs:
           tar -xzf "${RUNNER_TEMP}/qodana.tar.gz" -C "${RUNNER_TEMP}" qodana
           echo "${RUNNER_TEMP}" >>"$GITHUB_PATH"
 
-      - name: Qodana
+      # The coverage above was measured BEFORE the token is read: the install and the tests run code of this repository
+      # and of its dependencies, and none of it may see QODANA_TOKEN.
+      # The CA of Infisical's certificate, when it is from the owner's own: the secret holds the certificate (PEM) itself.
+      - name: The CA of Infisical's certificate
         env:
-          QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+          CA: ${{ secrets.INFISICAL_CA_CERTS }}
+        run: printf '%s\n' "$CA" > "$RUNNER_TEMP/infisical-ca.pem"
+
+      # QODANA_TOKEN only, as an environment variable of the steps after this one (masked in the log).
+      - name: QODANA_TOKEN from Infisical
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        env:
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/infisical-ca.pem
+        with:
+          method: oidc
+          identity-id: ${{ vars.INFISICAL_IDENTITY_ID }}
+          domain: ${{ secrets.INFISICAL_URL }}
+          project-id: ${{ vars.INFISICAL_PROJECT_ID }}
+          env-slug: ${{ vars.INFISICAL_ENVIRONMENT }}
+          secret-path: ${{ vars.INFISICAL_SECRET_PATH || '/' }}
+          secret-name: QODANA_TOKEN
+          export-type: env
+          include-imports: false
+
+      - name: Qodana
         run: |
           image="$(sed -n 's/^linter: *//p' qodana.yaml)"
           docker pull "${image}"

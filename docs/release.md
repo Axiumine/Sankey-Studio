@@ -39,7 +39,7 @@ Package name: `sankey-studio` (<https://pypi.org/project/sankey-studio/>).
    the gates (`make gate-release` also runs them by hand, it needs your replica set).
 3. Tag the same commit and push the tag. A signed tag is preferred:
    `git tag -s vX.Y.Z -m "Sankey Studio X.Y.Z"` then `git push origin vX.Y.Z`.
-4. Watch the run in the Actions tab. `qodana` needs the repository secret `QODANA_TOKEN`, and
+4. Watch the run in the Actions tab. `qodana` reads its token from Infisical ([Qodana and Infisical](#qodana-and-infisical)), and
    `testpypi` waits for it. `build` checks that the tag is on `main` and equals the version in
    `pyproject.toml`, builds the sdist and the wheel, runs `twine check --strict` and starts the
    installed wheel; `testpypi` uploads; `pypi` waits for your approval, then uploads.
@@ -61,6 +61,34 @@ Package name: `sankey-studio` (<https://pypi.org/project/sankey-studio/>).
    links work, and `uv tool install sankey-studio` installs the new version.
 7. Create the GitHub release for the tag (notes from the CHANGELOG section) and attach the release
    assets ([Release assets](#release-assets)).
+
+## Qodana and Infisical
+
+Qodana runs only here, on a `vX.Y.Z` tag (`make qodana` runs it by hand). Its token, `QODANA_TOKEN`, is in
+Infisical only, never in a GitHub secret: the `qodana` job logs in to Infisical with GitHub's OIDC token, as a
+machine identity, and reads that one secret (`Infisical/secrets-action`, pinned by commit; [ADR-51](decisions.md#adr-51-the-qodana-token-is-read-from-infisical-with-oidc)).
+It was set up on 2026-12-26 on `infisical.tdweb.it`, by hand in the web UI:
+
+1. The project `Sankey Studio` (ID in the repository variable `INFISICAL_PROJECT_ID`) holds the secret
+   `QODANA_TOKEN` in its Production environment, at the root folder `/`.
+2. The machine identity `github-sankey-studio` (ID in `INFISICAL_IDENTITY_ID`) has no organisation role and is
+   Viewer on that project, because it must read secret values. It has OIDC Auth and nothing else: no Universal
+   Auth, so no client secret exists. Issuer and discovery URL `https://token.actions.githubusercontent.com`,
+   audience `https://github.com/Axiumine` (the same as `github-axiboard`), access token valid for 1 hour, and as
+   subject the **immutable** form of this repository (check it with
+   `gh api repos/Axiumine/Sankey-Studio/actions/oidc/customization/sub`):
+   `repo:Axiumine@286713559/Sankey-Studio@1414122235:ref:refs/tags/v*`. The name form
+   `repo:Axiumine/Sankey-Studio:...` is refused while that setting is on, and a branch run is refused too
+   (`subject not allowed`): only a tag can read the token.
+3. The environment slug comes from the organisation variable `INFISICAL_ENVIRONMENT` (`prod`); set a repository
+   variable of the same name to use another. `INFISICAL_SECRET_PATH` is only needed when the secret is not at the
+   root. The organisation secrets `INFISICAL_URL` (the address) and `INFISICAL_CA_CERTS` (the PEM of the CA of the
+   server's certificate) are shared with the other repositories. None of these values is a credential.
+   To rotate the token, change the secret in Infisical; nothing in GitHub changes.
+
+A setting that is missing fails the job with its name, before anything runs. The job runs on the organisation's
+runners (ADR-49) and needs Docker, `curl` and access to Infisical and GitHub. The first tag is the first real run of
+the Infisical login: read the log of `qodana` before you approve the `pypi` environment.
 
 ## Verifying a release
 
