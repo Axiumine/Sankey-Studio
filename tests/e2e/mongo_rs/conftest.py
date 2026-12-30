@@ -4,8 +4,8 @@
 
 The flows of ``tests/e2e/mongo`` again, against a REPLICA SET you run yourself. The URI comes from
 ``SANKEY_TEST_MONGO_RS_URI`` (environment, else the repo-root ``.env``; ``support.rs_env``). Without
-it a test is skipped with the reason. The ``e2e-mongo-rs`` check of the release gate (pre-push
-of ``main`` and tags) runs this directory: there a skip fails the check.
+it a test is skipped with the reason. The ``e2e-mongo-rs`` job of CI runs
+this directory: there a skip fails the job.
 
 ``real_rs_env`` is the same ``FlowEnv`` as ``real_env`` (``tests/e2e/mongo/conftest.py``): a live
 server whose connections open through the production client factory, and a ``pymongo`` client used

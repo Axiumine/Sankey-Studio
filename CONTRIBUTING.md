@@ -25,7 +25,7 @@ maintainers are listed in [MAINTAINERS.md](MAINTAINERS.md). Everyone taking part
 
 You need Python 3.14, [uv](https://docs.astral.sh/uv/) and `make`. The end-to-end tests also need
 Chrome or Chromium and `node`; the scanners (`make semgrep`, `trivy`, `qodana`) and the project
-MongoDB (`make mongo-up`) need Docker. No hook or gate tier runs Qodana: it runs in `release.yml` on a tag.
+MongoDB (`make mongo-up`) need Docker. No hook runs Qodana: it runs in `release.yml` on a tag.
 
 ```bash
 git clone https://github.com/Axiumine/Sankey-Studio.git
@@ -49,12 +49,13 @@ Python 3.14 syntax such as `except A, B:` (PEP 758). The full list of `make` tar
 4. Update [CHANGELOG.md](CHANGELOG.md) and the page in [docs/](docs/) that describes the behaviour.
 5. Open a pull request against `main` that says what changed and why, and links the issue.
 
-The maintainer runs the slow gates (`cov`, `memray`, `e2e`, `security`, `mutation`) from the git hooks
-before merging, so a pull request does not need to pass all of them before review, but it must not
-break `make lint typecheck caps` and its own tests. The hosted workflows run on every pull request: `make lint typecheck caps cov` and the memory budgets
-(`ci.yml`), the browser and real-MongoDB end-to-end tests (`ci-e2e.yml`) and Semgrep and Trivy
-(`ci-security.yml`). They run on the maintainer's own runners, so the run of a pull request from a fork waits for the maintainer's approval. A pull request need
-not pass them all before review, and they are reports: nothing requires them.
+The git hooks run only lint, types, code caps and the commit-message check. The heavy gates run in the
+hosted workflows on every pull request: `make lint typecheck caps cov` and the memory budgets
+(`ci.yml`), the browser and real-MongoDB end-to-end tests (`ci-e2e.yml`), Semgrep and Trivy
+(`ci-security.yml`) and, when code, tests or dependencies change, mutation testing (`mutation.yml`).
+They run on the maintainer's own runners, so the run of a pull request from a fork waits for the
+maintainer's approval. A pull request need not pass them all before review, but it must not break
+`make lint typecheck caps` and its own tests; the workflows are reports: nothing requires them.
 
 ## Rules for code
 
@@ -73,8 +74,7 @@ These are enforced by tools, so a change that breaks them cannot be merged. The 
 * **Errors.** Raise a domain error from `errors.py` with a unique stable `code` and add its mapping in
   `web/errors.py`. Messages never contain secrets, URIs or driver exception text.
 * **Dependencies.** Do not add or bump a dependency in a pull request without agreeing it in an
-  issue first. The runtime dependencies are pinned in `uv.lock` and scanned by Trivy in the push gate
-  of `main` and tags; the details and the limits are in [docs/dependencies.md](docs/dependencies.md).
+  issue first. The runtime dependencies are pinned in `uv.lock` and scanned by Trivy in CI; the details and the limits are in [docs/dependencies.md](docs/dependencies.md).
 * **Frontend.** Vanilla ES modules, no build step, no CDN. No `innerHTML`, `outerHTML`,
   `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `|safe`, inline scripts or inline
   handlers (Semgrep and the policy tests fail on them). `data-testid` names are a contract listed in

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from scripts import githook_push as push
-from scripts.githook_plan import CHECK_ORDER, is_inert, scoped_key
+from scripts.githook_plan import is_inert, scoped_key
 
 from tests.githook_support import Case, Rig, case_id, commit_file, make_rig, push_line
 
@@ -89,9 +89,9 @@ def rig(tmp_path: Path) -> Rig:
     return make_rig(tmp_path)
 
 
-def stamped_everywhere(rig: Rig) -> str:
+def stamped_tree(rig: Rig) -> str:
     first = rig.tree()
-    rig.stamp_all(CHECK_ORDER, first)
+    rig.stamp(first)
     return first
 
 
@@ -112,12 +112,12 @@ DOCS_ONLY = [
 
 
 @pytest.mark.parametrize("name", DOCS_ONLY)
-def test_a_change_to_inert_files_keeps_every_stamp(rig: Rig, name: str) -> None:
-    first = stamped_everywhere(rig)
+def test_a_change_to_inert_files_keeps_the_stamp(rig: Rig, name: str) -> None:
+    first = stamped_tree(rig)
     second = commit_at(rig, name)
     assert second != first  # a real new tree
     assert rig.gate.scoped(second) == rig.gate.scoped(first)
-    assert all(rig.stamped(name, second) for name in CHECK_ORDER)
+    assert rig.stamped(second)
 
 
 CODE = [
@@ -130,15 +130,15 @@ CODE = [
 
 
 @pytest.mark.parametrize("name", CODE)
-def test_a_change_to_anything_else_voids_every_stamp(rig: Rig, name: str) -> None:
-    first = stamped_everywhere(rig)
+def test_a_change_to_anything_else_voids_the_stamp(rig: Rig, name: str) -> None:
+    first = stamped_tree(rig)
     second = commit_at(rig, name)
-    assert not any(rig.stamped(name, second) for name in CHECK_ORDER)
-    assert all(rig.stamped(name, first) for name in CHECK_ORDER)  # the old tree keeps its own
+    assert not rig.stamped(second)
+    assert rig.stamped(first)  # the old tree keeps its own
 
 
 def test_a_push_after_a_docs_only_commit_has_nothing_left_to_run(rig: Rig) -> None:
-    stamped_everywhere(rig)
+    stamped_tree(rig)
     commit_at(rig, "docs/screenshots/gallery/01-library.png")
     commit_at(rig, "README.md", "# Sankey Studio\n")
     sha = rig.git("rev-parse", "HEAD")

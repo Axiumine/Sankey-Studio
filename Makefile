@@ -1,14 +1,12 @@
 .PHONY: sync lint format typecheck caps test e2e e2e-serial e2e-mongo e2e-mongo-rs cov memray profile mutate mutate-gate \
         semgrep semgrep-test trivy qodana security hooks hooks-check \
-        gate-commit gate-push gate-main gate-release check ci full serve mongo-up mongo-down mongo-absent clean \
-        preflight-docker preflight-rs
+        gate-commit serve mongo-up mongo-down clean
 
 PY := uv run
 SRC := src tests scripts
 
-# The git hooks run every check through scripts/githook_gate.py, which calls the targets below.
-# It appends JUNIT=<report path> to the pytest-based ones (test cov memray e2e e2e-mongo e2e-mongo-rs preflight-rs): the
-# targets then also write a JUnit report, and the gate fails on any skipped test.
+# CI appends JUNIT=<report path> to the pytest-based targets (test cov memray e2e e2e-mongo e2e-mongo-rs): they
+# then also write a JUnit report, and .github/actions/no-skipped-tests fails on any skipped test.
 JUNIT ?=
 junit = $(if $(JUNIT),--junitxml="$(JUNIT:.xml=$(1).xml)")
 
@@ -63,8 +61,7 @@ e2e-serial:
 # the same flows against a REAL MongoDB, then the mongo-marked unit tests (they skip in `make cov`).
 # Needs SANKEY_TEST_MONGO_URI, e.g. the project-local compose Mongo (`make mongo-up`):
 #   SANKEY_TEST_MONGO_URI=mongodb://127.0.0.1:27117 make e2e-mongo
-# Not part of check / ci / full (they must pass without any database). The release gate runs it
-# (pre-push of main or a tag): `scripts/githook_gate.py` starts and stops the Mongo itself.
+# CI runs it against a MongoDB service container.
 # Two selections, two processes: the e2e ones keep a Playwright loop alive for the whole session.
 e2e-mongo:
 	$(PY) pytest -m "e2e and mongo" $(call junit,-1)
@@ -74,17 +71,15 @@ e2e-mongo:
 # standalone node). Needs SANKEY_TEST_MONGO_RS_URI in the environment or in the repo-root dotenv file
 # (only that key is used from it), e.g.
 #   mongodb://user:pw@h1,h2,h3/sankey_test_rs?replicaSet=rs0&authSource=sankey_test_rs
-# The release gate runs it too (the e2e-mongo-rs check, pre-push of main or a tag): without the URI the
-# tests skip and a skip fails the check, so that push needs the cluster reachable. Not in check / ci /
-# full (they must pass without any database). Everything happens in the database named in the URI
-# path, which must be empty: its collections are dropped at teardown, the database stays (see
+# CI runs it against a throw-away three-member set. Everything happens in the database named in the
+# URI path, which must be empty: its collections are dropped at teardown, the database stays (see
 # docs/e2e.md, "Replica set").
 e2e-mongo-rs:
 	$(PY) pytest tests/e2e/mongo_rs -m "e2e and mongo_rs" -p no:cacheprovider $(call junit,)
 
 # 100% line + branch coverage of src/sankey_studio from the unit suite (slow tests included, e2e
 # excluded; `make e2e` runs the live-server tests). The threshold is reachable without a browser, but
-# the hook gate fails on any skipped test: it needs Chrome, node, bash and Linux /proc
+# CI fails on any skipped test: it needs Chrome, node, bash and Linux /proc
 cov:
 	$(PY) pytest -m "not memory and not e2e" --cov --cov-report=term-missing:skip-covered \
 	  --cov-report=xml --cov-report=html $(call junit,)
@@ -122,29 +117,17 @@ semgrep-test:
 trivy:
 	scripts/trivy.sh
 
-# Qodana Ultimate Plus, uploads to Qodana Cloud. MANUAL: run by hand; no hook, gate or aggregate runs
+# Qodana Ultimate Plus, uploads to Qodana Cloud. MANUAL: run by hand; no hook runs
 # it; the release workflow runs it on a vX.Y.Z tag. Needs QODANA_TOKEN (Infisical, the environment or .env)
 qodana:
 	scripts/qodana.sh
 
 security: semgrep-test semgrep trivy
 
-# ---------------------------------------------------------------- preflight probes
-# The hook gate runs these first, in seconds, so that a push of main or a tag that cannot pass is
-# refused before the 30 minute checks (scripts/githook_plan.py, Check.needs). Nothing is changed.
-# Docker answers: needed by security and e2e-mongo
-preflight-docker:
-	@docker info >/dev/null 2>&1 || { echo "Docker does not answer: security and e2e-mongo need it" >&2; exit 1; }
-
-# The replica set answers: one cheap test of the e2e-mongo-rs suite (a skipped test fails the probe)
-preflight-rs:
-	$(PY) pytest tests/e2e/mongo_rs/test_rs_topology.py::test_the_uri_reaches_a_replica_set_with_a_primary \
-	  -m "e2e and mongo_rs" -p no:cacheprovider $(call junit,)
-
 # ---------------------------------------------------------------- hooks
 # enable the versioned hooks: pre-commit and pre-merge-commit (fast: lint typecheck caps), commit-msg
-# (message format), pre-push (new commit messages, then cov memray e2e; main and tags also security
-# and the release checks). Logic: scripts/githook_gate.py, docs/quality.md.
+# (message format), pre-push (new commit messages, then fast). Everything heavier runs in CI only.
+# Logic: scripts/githook_gate.py, docs/quality.md.
 hooks:
 	git config core.hooksPath .githooks
 
@@ -154,27 +137,10 @@ GATE := uv run --no-project --python 3.14 python -m scripts.githook_gate
 hooks-check:
 	$(GATE) hooks-check
 
-# The same checks as the hooks, for a human at a terminal: each one writes a stamp for the tree of
-# HEAD (needs a clean working tree), and the next commit or push finds it. Cumulative tiers:
-# commit (fast), push (+ cov memray e2e), main (+ security), release (+ e2e-mongo e2e-mongo-rs mutation)
+# The check of the hooks, for a human at a terminal: it writes a stamp for the tree of HEAD (needs a
+# clean working tree), and the next push finds it
 gate-commit:
-	$(GATE) run commit
-
-gate-push:
-	$(GATE) run push
-
-gate-main:
-	$(GATE) run main
-
-gate-release:
-	$(GATE) run release
-
-# ---------------------------------------------------------------- aggregates
-check: lint typecheck caps cov memray
-
-ci: check security e2e
-
-full: ci mutate mutate-gate
+	$(GATE) run
 
 # ---------------------------------------------------------------- run
 serve:
@@ -186,11 +152,6 @@ mongo-up:
 
 mongo-down:
 	docker compose down
-
-# exit 0 only when docker answers and no project Mongo container is running: the hooks start (and
-# later stop) the Mongo themselves only then; they never stop one that was already there
-mongo-absent:
-	@ids="$$(docker compose ps -q mongo)" && test -z "$$ids"
 
 clean:
 	rm -rf .ruff_cache .mypy_cache .pytest_cache .coverage htmlcov .memray reports mutants .trivy-cache

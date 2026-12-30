@@ -1,5 +1,5 @@
-# Mutation testing (mutmut 3.x over src/sankey_studio, score of at least 95), the same make targets
-# as the `mutation` check of the release gate. It takes a long time: it runs on pull requests that
+# Mutation testing (mutmut 3.x over src/sankey_studio, score of at least 95), the make targets
+# `mutate` and `mutate-gate`. It takes a long time: it runs on pull requests that
 # change the code, the tests or the dependencies, and by hand from the Actions tab
 # (workflow_dispatch). Nothing requires it. See ADR-48.
 # It runs on runner3 only, under a 20 GB memory cap, and one run at a time (ADR-49): a mutant

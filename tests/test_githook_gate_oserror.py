@@ -16,7 +16,7 @@ from scripts import githook_gate as cli
 from scripts.githook_flows import head_target
 from scripts.githook_stamps import GateLock
 
-from tests.githook_support import Case, Rig, case_id, make_rig, push_line, run_check
+from tests.githook_support import Case, Rig, case_id, make_rig, push_line, run_fast_check
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,7 +71,7 @@ def refused(rig: Rig, capsys: pytest.CaptureFixture[str], *argv: str) -> str:
 
 
 @pytest.mark.parametrize("case", BLOCKS, ids=case_id)
-@pytest.mark.parametrize("command", [["pre-commit"], ["run", "fast"]])
+@pytest.mark.parametrize("command", [["pre-commit"], ["run"]])
 def test_an_unusable_path_refuses_with_a_gate_line_and_runs_nothing(
     rig: Rig,
     capsys: pytest.CaptureFixture[str],
@@ -83,13 +83,13 @@ def test_an_unusable_path_refuses_with_a_gate_line_and_runs_nothing(
     assert case.expected in err
     assert rig.runner.calls == []
     assert "running" not in rig.text
-    assert not rig.stamped("fast", rig.tree())
+    assert not rig.stamped(rig.tree())
 
 
 def test_a_stamp_directory_that_cannot_be_used_fails_before_the_check_starts(rig: Rig) -> None:
     block_stamps(rig.gate)
     with pytest.raises(OSError, match="fast"):
-        run_check(rig, "fast")
+        run_fast_check(rig)
     assert rig.runner.calls == []
     assert "running" not in rig.text
 
@@ -97,7 +97,7 @@ def test_a_stamp_directory_that_cannot_be_used_fails_before_the_check_starts(rig
 def test_a_log_directory_that_cannot_be_used_fails_before_the_check_starts(rig: Rig) -> None:
     block_logs(rig.gate)
     with pytest.raises(OSError, match="hook-logs"):
-        run_check(rig, "fast")
+        run_fast_check(rig)
     assert rig.runner.calls == []
 
 
@@ -106,7 +106,7 @@ def test_the_stamp_directory_is_not_needed_when_the_run_cannot_be_stamped(rig: R
     (rig.root / "untracked.txt").write_text("dirty\n", encoding="utf-8")
     target = head_target(rig.gate)
     assert not target.stampable
-    assert run_check(rig, "fast", target) == 0
+    assert run_fast_check(rig, target) == 0
     assert rig.runner.labels == ["lint", "typecheck", "caps"]
     assert "not stamped: the working tree is not clean" in rig.text
 
@@ -114,9 +114,9 @@ def test_the_stamp_directory_is_not_needed_when_the_run_cannot_be_stamped(rig: R
 def test_a_stamp_directory_is_prepared_for_a_run_that_will_be_stamped(rig: Rig) -> None:
     target: Target = head_target(rig.gate)
     assert target.stampable
-    assert run_check(rig, "fast", target) == 0
+    assert run_fast_check(rig, target) == 0
     assert (rig.gate.store.base / "fast").is_dir()
-    assert rig.stamped("fast", rig.tree())
+    assert rig.stamped(rig.tree())
 
 
 def test_an_os_error_during_a_run_is_a_refusal_line_and_frees_the_lock(
@@ -126,14 +126,14 @@ def test_an_os_error_during_a_run_is_a_refusal_line_and_frees_the_lock(
         raise PermissionError(13, "Permission denied", "/somewhere/stamp")
 
     rig.runner.effects["lint"] = denied
-    err = refused(rig, capsys, "run", "fast")
+    err = refused(rig, capsys, "run")
     assert err == "gate: refusing: [Errno 13] Permission denied: '/somewhere/stamp'\n"
-    assert not rig.stamped("fast", rig.tree())
+    assert not rig.stamped(rig.tree())
     with GateLock(rig.gate.lock_path, "free again"):
         pass
     rig.runner.effects.clear()
-    assert cli.main(["run", "fast"], gate=rig.gate, stdin=io.StringIO()) == 0
-    assert rig.stamped("fast", rig.tree())
+    assert cli.main(["run"], gate=rig.gate, stdin=io.StringIO()) == 0
+    assert rig.stamped(rig.tree())
 
 
 def test_an_os_error_of_the_pre_push_gate_is_a_refusal_line_too(

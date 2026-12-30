@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 from scripts import githook_push as push
 from scripts.githook_git import Snapshot, run_commit_msg_hook
-from scripts.githook_plan import CHECK_ORDER, PushedRef, RefPlan, Tier
+from scripts.githook_plan import PushedRef
 
 from tests.githook_support import (
     REPO_ROOT,
@@ -25,8 +25,6 @@ from tests.githook_support import (
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-PUSH_TIER = ["fast", "cov", "memray", "e2e"]
 
 
 @pytest.fixture
@@ -145,11 +143,11 @@ def test_the_real_commit_msg_hook_can_refuse_a_new_commit_message(rig: Rig) -> N
 
 
 def bad_stamped_push(rig: Rig) -> tuple[str, str]:
-    """A push of a commit with a refused message whose tree already has every stamp."""
+    """A push of a commit with a refused message whose tree already has its stamp."""
     track_origin(rig)
     rig.git("checkout", "-q", "-b", "feature")
     sha = commit_file(rig.root, "f.txt", "f\n", "bad subject")
-    rig.stamp_all(PUSH_TIER, rig.tree())
+    rig.stamp(rig.tree())
     return push_line("refs/heads/feature", sha, "refs/heads/feature"), sha
 
 
@@ -157,7 +155,7 @@ def bad_stamped_push(rig: Rig) -> tuple[str, str]:
 def test_a_dry_run_cannot_get_a_refused_message_past_the_hook(rig: Rig, via: str) -> None:
     text, sha = bad_stamped_push(rig)
     if via == "environment":
-        rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
+        rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
     else:
         rig.gate.git_dry_run = lambda: True
     assert go(rig, text) == 1
@@ -175,22 +173,22 @@ def test_a_dry_run_with_a_refused_message_still_prints_the_plan_and_the_pending_
     track_origin(rig)
     rig.git("checkout", "-q", "-b", "feature")
     sha = commit_file(rig.root, "f.txt", "f\n", "bad subject")
-    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, push_line("refs/heads/feature", sha, "refs/heads/feature")) == 1
     lines = lines_of(rig)
     assert lines[0] == "plan: commit messages of 1 new commit(s) are checked"
     assert lines[1].startswith(f"gate: commit message of {sha[:12]} is refused")
     assert "plan:   fast RUN" in lines
-    assert lines[-1] == "gate: dry run: 4 check(s) would run, nothing was run"
+    assert lines[-1] == "gate: dry run: 1 check(s) would run, nothing was run"
 
 
-def test_a_dry_run_with_good_messages_and_every_stamp_passes_after_judging_the_messages(
+def test_a_dry_run_with_good_messages_and_the_stamp_passes_after_judging_the_messages(
     rig: Rig,
 ) -> None:
     track_origin(rig)
     text = branch_push(rig)
-    rig.stamp_all(PUSH_TIER, rig.tree())
-    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
+    rig.stamp(rig.tree())
+    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, text) == 0
     assert rig.judge.seen == ["feat: feature work"]
 
@@ -210,52 +208,46 @@ def test_plan_trees_attaches_the_tree_of_each_non_delete_ref(rig: Rig) -> None:
     )
     (only,) = planned_for(rig, text)
     assert only.tree == rig.tree()
-    assert only.plan.tier is Tier.RELEASE
-    assert only.plan.ref.local_sha == feature
+    assert only.ref.remote_ref == "refs/heads/main"
+    assert only.ref.local_sha == feature
 
 
-def test_collect_jobs_has_one_job_per_check_and_tree_in_run_order(rig: Rig) -> None:
+def test_collect_jobs_has_one_job_per_unstamped_tree(rig: Rig) -> None:
     feature = ahead(rig)
     text = (
         push_line("refs/heads/feature", feature, "refs/heads/main")
         + push_line("refs/heads/feature", feature, "refs/heads/feature")
         + push_line("refs/tags/v1", feature, "refs/tags/v1")
     )
-    jobs = push.collect_jobs(rig.gate, planned_for(rig, text))
-    assert [job.check for job in jobs] == list(CHECK_ORDER)
-    assert {job.planned.plan.ref.remote_ref for job in jobs} == {"refs/heads/main"}
+    (job,) = push.collect_jobs(rig.gate, planned_for(rig, text))
+    assert job.ref.remote_ref == "refs/heads/main"
+    assert push.collect_jobs(rig.gate, []) == []
 
 
 def test_collect_jobs_leaves_out_what_is_stamped(rig: Rig) -> None:
     feature = ahead(rig)
-    rig.stamp_all(["fast", "memray"], rig.tree())
+    rig.stamp(rig.tree())
     text = push_line("refs/heads/feature", feature, "refs/heads/feature")
-    jobs = push.collect_jobs(rig.gate, planned_for(rig, text))
-    assert [job.check for job in jobs] == ["cov", "e2e"]
-    assert push.collect_jobs(rig.gate, []) == []
+    assert push.collect_jobs(rig.gate, planned_for(rig, text)) == []
 
 
-def test_collect_jobs_keeps_the_checks_of_two_trees_apart(rig: Rig) -> None:
+def test_collect_jobs_keeps_two_trees_apart(rig: Rig) -> None:
     main_sha = sha_of(rig)
     feature = ahead(rig)
     text = push_line("refs/heads/feature", feature, "refs/heads/feature") + push_line(
         "refs/heads/other", main_sha, "refs/heads/other"
     )
     jobs = push.collect_jobs(rig.gate, planned_for(rig, text))
-    assert len(jobs) == 8
-    assert [job.check for job in jobs] == [name for name in PUSH_TIER for _ in range(2)]
+    assert [job.ref.local_sha for job in jobs] == [feature, main_sha]
 
 
-def test_say_stamps_reports_each_stamped_check_of_a_tree_once(rig: Rig) -> None:
+def test_say_stamps_reports_each_stamped_tree_once(rig: Rig) -> None:
     feature = ahead(rig)
-    rig.stamp_all(["fast", "cov"], rig.tree())
+    rig.stamp(rig.tree())
     text = push_line("refs/heads/feature", feature, "refs/heads/feature") * 2
-    planned = planned_for(rig, text)
-    push.say_stamps(rig.gate, planned, push.collect_jobs(rig.gate, planned))
-    tree12 = rig.tree()[:12]
+    push.say_stamps(rig.gate, planned_for(rig, text))
     assert lines_of(rig) == [
-        f"gate: fast: stamp found (took 1.5s, finished 2026-10-15T12:00:00Z) for {tree12}",
-        f"gate: cov: stamp found (took 1.5s, finished 2026-10-15T12:00:00Z) for {tree12}",
+        f"gate: fast: stamp found (took 1.5s, finished 2026-10-15T12:00:00Z) for {rig.tree()[:12]}"
     ]
 
 
@@ -284,7 +276,7 @@ def test_check_messages_returns_zero_for_good_messages_and_one_for_any_bad_one(r
 
 def planned_ref(local: str, sha: str = "c" * 40) -> push.Planned:
     ref = PushedRef(local, sha, "refs/heads/x", ZERO)
-    return push.Planned(RefPlan(ref, Tier.PUSH, ("fast",)), "t" * 40)
+    return push.Planned(ref, "t" * 40)
 
 
 CHECKOUTS = [
@@ -326,10 +318,10 @@ def test_the_pushed_target_is_the_pushed_tree_on_a_clean_tree_and_may_always_sta
     assert target.observe() != before
 
 
-def test_the_push_shows_progress_for_each_check_like_any_other_run(rig: Rig) -> None:
+def test_the_push_shows_progress_like_any_other_run(rig: Rig) -> None:
     text = branch_push(rig)
     go(rig, text)
     tree = rig.tree()
     assert "gate: fast: running" in lines_of(rig)
-    stamp = rig.gate.store.path("e2e", rig.gate.scoped(tree))
-    assert f"gate: e2e: ok in 6.0s (stamp {stamp})" in lines_of(rig)
+    stamp = rig.gate.store.path("fast", rig.gate.scoped(tree))
+    assert f"gate: fast: ok in 14.0s (stamp {stamp})" in lines_of(rig)

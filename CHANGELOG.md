@@ -14,9 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Heavy checks run only in CI; the git hooks run only the light checks, with no opt-in for more ([ADR-53](docs/decisions.md#adr-53-heavy-checks-run-only-in-ci-the-hooks-run-only-light-checks)). `make gate-commit` runs `fast` by hand.
 - `certifi` 2026.10.18 to 2026.11.20 in `uv.lock` (development only, through `httpx`): `infisicalsdk` requires 2026.10.19 or later.
-- The git hooks run only lint, types and code caps (plus the commit messages on push); the suites, scanners, the replica-set tests and mutation testing run on pull requests, Qodana on a release tag (ADR-50). `SANKEY_GATE_FULL=1 git push` runs the former full gate.
-- No local gate runs Qodana: the `qodana` check and `make preflight-qodana` are removed from the full gate (`SANKEY_GATE_FULL=1`, `make gate-release`), `make full` no longer runs it and `scripts/qodana.sh --check` is gone. It runs in `release.yml` on a release tag, and by hand with `make qodana` ([ADR-52](docs/decisions.md#adr-52-qodana-is-not-part-of-any-local-gate)).
+- The git hooks run only lint, types and code caps (plus the commit messages on push); the suites, scanners, the replica-set tests and mutation testing run on pull requests, Qodana on a release tag (ADR-50).
+- Qodana is not part of any local gate ([ADR-52](docs/decisions.md#adr-52-qodana-is-not-part-of-any-local-gate)): `make preflight-qodana` and `scripts/qodana.sh --check` are gone. It runs in `release.yml` on a release tag, and by hand with `make qodana`.
 - Dependabot pull requests run every job but the mutation run on the runners with the label `dependabot-ci`.
 - The hosted mutation run (`mutation.yml`) runs on `runner3` only, one at a time, and `make mutate` is capped at 20 GB of memory (ADR-49).
 - The MongoDB service container of `ci-e2e.yml` sets `GLIBC_TUNABLES=glibc.pthread.rseq=1`: without it MongoDB 8 does not start on the Linux kernel of the runners.
@@ -30,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `SANKEY_GATE_FULL`, `make gate-push`, `make gate-main`, `make gate-release`, `make check`, `make ci`, `make full`, `make preflight-docker`, `make preflight-rs` and `make mongo-absent`, with the full gate of the git hooks behind them.
 - GitNexus is no longer part of the project: its six skill files under `.claude/skills/`, the generated block and the tooling rule in `CLAUDE.md` and `AGENTS.md`, the `make gitnexus` and `make gitnexus-status` targets, the `.gitnexus` entries of the ignore and exclude lists, and its mentions in the README and `docs/`.
 
 ### Security

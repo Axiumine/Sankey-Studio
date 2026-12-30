@@ -95,8 +95,8 @@ Releases are listed in the
 Requirements: [uv](https://docs.astral.sh/uv/) and Python 3.14 (uv installs it from `.python-version`
 when it is missing). For SVG and PNG export, Chrome or Chromium must be installed; if it is not, run
 `uv run plotly_get_chrome`. Without it, the UI falls back to the browser's own image download.
-The git hooks fail on any skipped test, so a machine that pushes also needs Chrome or Chromium, `node`,
-`bash` and a Linux-style `/proc` (see [docs/quality.md](https://github.com/Axiumine/Sankey-Studio/blob/main/docs/quality.md#fail-closed-rules)).
+CI fails on any skipped test, so a machine that runs the whole suite needs Chrome or Chromium, `node`,
+`bash` and a Linux-style `/proc` (see [docs/quality.md](https://github.com/Axiumine/Sankey-Studio/blob/main/docs/quality.md#the-no-skipped-test-action)).
 
 ```bash
 uv sync --all-extras      # install runtime and development dependencies
@@ -333,7 +333,7 @@ Contributions are welcome: read [CONTRIBUTING.md](https://github.com/Axiumine/Sa
 ```bash
 make sync     # uv sync --all-extras
 make hooks    # enable the versioned git hooks (once per clone; make sync does it too)
-make check    # lint, typecheck, caps, cov, memray
+make lint typecheck caps   # what the hooks run
 ```
 
 | Target | What it does |
@@ -346,7 +346,7 @@ make check    # lint, typecheck, caps, cov, memray
 | `make test` | Unit tests: `pytest -m "not memory and not e2e"` |
 | `make e2e` | End-to-end tests: the real app and real Chrome (`pytest -m "e2e and not mongo and not mongo_rs"`) |
 | `make e2e-mongo` | The same flows against a real MongoDB, then the mongo-marked unit tests (needs `SANKEY_TEST_MONGO_URI`) |
-| `make e2e-mongo-rs` | The same flows against a replica set you run yourself (needs `SANKEY_TEST_MONGO_RS_URI`; CI runs it against a set of its own, `make gate-release` against yours) |
+| `make e2e-mongo-rs` | The same flows against a replica set you run yourself (needs `SANKEY_TEST_MONGO_RS_URI`; CI runs it against a set of its own) |
 | `make cov` | Unit tests with coverage; fails below 100% line and branch of `src/sankey_studio` |
 | `make memray` | Memory-budget tests (pytest-memray) |
 | `make profile` | Whole-pipeline memory profile and flamegraph in `.memray/` |
@@ -359,17 +359,10 @@ make check    # lint, typecheck, caps, cov, memray
 | `make security` | `semgrep-test`, `semgrep`, `trivy` |
 | `make hooks` | `git config core.hooksPath .githooks` (`make sync` runs it) |
 | `make hooks-check` | Verify `core.hooksPath` and the modes of the four hook files (`git ls-files -s`) |
-| `make gate-commit` | The `commit` tier by hand: `fast` (lint, typecheck, caps) on HEAD, with a stamp |
-| `make gate-push` | The `push` tier by hand: `fast`, `cov`, `memray`, `e2e` |
-| `make gate-main` | The `main` tier by hand: `push` plus `security` |
-| `make gate-release` | The `release` tier by hand: `main` plus `e2e-mongo`, `e2e-mongo-rs`, `mutation` |
-| `make check` | `lint`, `typecheck`, `caps`, `cov`, `memray` |
-| `make ci` | `check` plus `security` and `e2e` |
-| `make full` | `ci` plus `mutate`, `mutate-gate` |
+| `make gate-commit` | What the commit hooks run, by hand: `fast` (lint, typecheck, caps) on HEAD, with a stamp |
 | `make serve` | `uv run sankey-studio serve` |
 | `make mongo-up` | Start the project-local MongoDB (Docker) on `127.0.0.1:27117` |
 | `make mongo-down` | Stop it |
-| `make mongo-absent` | Exit 0 only when Docker answers and no project MongoDB container is running (the `e2e-mongo` hook check uses it) |
 | `make clean` | Remove caches and reports |
 
 **Gates.** Coverage must be 100% line and branch of `src/sankey_studio`. The mutation score must be at
@@ -379,9 +372,9 @@ violation instead of recording it. Unit tests use mongomock. Real-MongoDB tests 
 and `make e2e-mongo` run only when `SANKEY_TEST_MONGO_URI` is set, for example
 `SANKEY_TEST_MONGO_URI=mongodb://127.0.0.1:27117 make e2e-mongo` after `make mongo-up`. The compose
 MongoDB binds `127.0.0.1:27117` so it never collides with another local MongoDB. The git hooks run
-all these gates for you (see [Commit policy](#commit-policy)); `test`, `cov`, `memray`, `e2e`,
-`e2e-mongo` and `e2e-mongo-rs` accept `JUNIT=<path>` to also write a JUnit report, which the hooks use to refuse skipped
-tests.
+only lint, types and code caps (see [Commit policy](#commit-policy)); CI runs these gates. `test`, `cov`,
+`memray`, `e2e`, `e2e-mongo` and `e2e-mongo-rs` accept `JUNIT=<path>` to also write a JUnit report, which
+CI uses to refuse skipped tests.
 
 Python 3.14 syntax such as `except A, B:` (PEP 758) is used, so tools that parse the sources need a
 3.14 interpreter; `make caps` runs `uv run --no-project --python 3.14 python scripts/check_code_caps.py`
@@ -400,10 +393,10 @@ for that reason.
 * **Trivy** for dependencies, secrets, misconfigurations and licences, run in Docker.
 * **Qodana Ultimate Plus** runs in the release workflow, on a `vX.Y.Z` tag, with its `QODANA_TOKEN` read from
   Infisical through GitHub's OIDC token ([docs/release.md](docs/release.md#qodana-and-infisical)). `make qodana`
-  runs it by hand (no hook, gate tier or make aggregate does): `scripts/qodana.sh` takes the token from Infisical (the `INFISICAL_*` settings), else from the
+  runs it by hand (no hook does): `scripts/qodana.sh` takes the token from Infisical (the `INFISICAL_*` settings), else from the
   environment or a gitignored `.env` (copy `.env.example`), into its own process, without printing it.
-* **Git hooks** that run the gates above, Qodana excepted, before a commit or a push, with stamps so that a check
-  never runs twice on the same tree ([Commit policy](#commit-policy)).
+* **Git hooks** that run the light checks (lint, types, code caps, commit messages) before a commit or a
+  push, with a stamp so that the check does not run twice on the same tree ([Commit policy](#commit-policy)).
 
 More in [docs/quality.md](https://github.com/Axiumine/Sankey-Studio/blob/main/docs/quality.md).
 
@@ -430,52 +423,39 @@ enforces the format below, and `pre-push` applies it again to every new commit, 
 
 ## Git hooks
 
-The hooks in `.githooks` are the one place where the quality gates run. Enable them with `make hooks`
+The hooks in `.githooks` run light checks only; the heavy ones run in CI. Enable them with `make hooks`
 (`make sync` does it too) and verify the setup with `make hooks-check`. Each hook is a three-line
-shim; the logic is `scripts/githook_gate.py` (standard library only), and every check runs through
-its `make` target, one at a time.
+shim; the logic is `scripts/githook_gate.py` (standard library only), and the check runs through
+its `make` targets, one at a time.
 
 | Hook | Fires on | Runs |
 |---|---|---|
 | `commit-msg` | every commit and merge commit | the message format above |
 | `pre-commit`, `pre-merge-commit` | commit, amend, clean `merge --no-ff` | `fast`: `make lint`, `make typecheck`, `make caps` on the tree about to be committed |
 | `pre-push` | any push | the messages of the new commits, then `fast` |
-| `pre-push` with `SANKEY_GATE_FULL=1` | a full gate on request | `fast`, `cov`, `memray`, `e2e`; for `main` and tags also `security` (Semgrep, Trivy), `e2e-mongo`, `e2e-mongo-rs` (your replica set) and `mutation` |
 
-The hooks stay light: the suites, the scanners and mutation testing run in the hosted workflows on every
-pull request, and Qodana when a release tag is pushed.
+The suites, the scanners and mutation testing run in the hosted workflows on pull requests, and Qodana
+when a release tag is pushed.
 
-* **Stamps.** A check that passed on a tree leaves `hook-stamps/<check>/<key>` in the git common
-  directory (`.git/` in an ordinary clone). It is written only after every step exited 0, no test was
-  skipped and the working tree did not change while the check ran. A later commit or push of the same
-  tree finds the stamp and skips the check, so each check runs once per tree. The key is the tree
-  without the files no check reads (Markdown outside `src/`, images under `docs/`, `LICENSE`): a
-  README edit, a new screenshot or a license edit keeps every stamp, any other change voids them. `security` stamps also
-  carry the UTC date, because the scanner rules and the vulnerability database change daily. A failed
-  push keeps the stamps of the checks that passed, so the next push resumes where it stopped.
-* **Preflight.** Before the first long check of a run the gate probes the machine in seconds:
-  `make preflight-docker` (Docker answers) and
-  `preflight-rs` (your replica set answers), each only when a check that needs it is still to run.
-  A failing probe refuses the push at once, before `cov` and `e2e` spend 25 minutes.
-* **A push runs the missing checks itself**, in the foreground, so a full one can take many minutes. A full push of
-  `main` or a tag also runs the mutation run (about 19 minutes in the last local run, unverified); the figures are in
-  [docs/quality.md](https://github.com/Axiumine/Sankey-Studio/blob/main/docs/quality.md#git-hooks). The push needs a clean working tree whose HEAD is
-  the pushed commit; otherwise the hook refuses before it runs anything and says what to do (check
-  the branch out, commit, or `git stash -u`). One gate runs at a time, so a commit made while a push
-  gate runs is refused with "another gate run holds ...".
-* **Reading a refusal.** Every line starts with `gate:`. `gate: FAILED <check> (exit N); log: <path>`
-  names the log of the last run of that check (`hook-logs/<check>.log` in the git common directory);
-  `gate: <check>: junit: skipped test ...` means a test was skipped, which fails the gate; the other
+* **Stamps.** A `fast` run that passed on a tree leaves `hook-stamps/fast/<key>` in the git common
+  directory (`.git/` in an ordinary clone). It is written only after every step exited 0 and the
+  working tree did not change while the check ran. A later commit or push of the same tree finds the
+  stamp and skips the check. The key is the tree without the files no check reads (Markdown outside
+  `src/`, images under `docs/`, `LICENSE`): a README edit, a new screenshot or a license edit keeps
+  the stamp, any other change voids it.
+* **A push without a stamp runs the check itself.** It needs a clean working tree whose HEAD is the
+  pushed commit; otherwise the hook refuses before it runs anything and says what to do (check the
+  branch out, commit, or `git stash -u`). One gate runs at a time, so a commit made while another gate
+  runs is refused with "another gate run holds ...".
+* **Reading a refusal.** Every line starts with `gate:`. `gate: FAILED fast (exit N); log: <path>`
+  names the log of the last run (`hook-logs/fast.log` in the git common directory); the other
   messages are listed in [docs/quality.md](https://github.com/Axiumine/Sankey-Studio/blob/main/docs/quality.md#reading-a-refusal).
-* **Fail closed.** A skipped test fails its check, a push that
-  has to run `security` is refused while an `*_OFFLINE` variable is set (it weakens the scans), and a
-  busy lock or any error inside the gate refuses the commit or push. A push that only deletes a ref
-  checks nothing. A dry run (`SANKEY_GATE_DRY_RUN=1`, `git push --dry-run`) still judges the commit
-  messages and exits 0 only when the real hook would.
-* **By hand.** `make gate-commit`, `make gate-push`, `make gate-main` and `make gate-release` run the
-  same checks for the tree of HEAD (the tree must be clean to leave a stamp), so the later push finds
-  them. `uv run --no-project --python 3.14 python -m scripts.githook_gate plan release` prints which
-  checks of a tier have a stamp, without running anything.
+* **Fail closed.** A busy lock or any error inside the gate refuses the commit or push. A push that
+  only deletes a ref checks nothing. A dry run (`SANKEY_GATE_DRY_RUN=1`, `git push --dry-run`) still
+  judges the commit messages and exits 0 only when the real hook would.
+* **By hand.** `make gate-commit` runs `fast` for the tree of HEAD (the tree must be clean to leave a
+  stamp). `uv run --no-project --python 3.14 python -m scripts.githook_gate plan` prints whether it has
+  a stamp, without running anything.
 * **Not a security boundary.** The hooks are local: `git commit --no-verify`, `git push --no-verify`,
   `git -c core.hooksPath=/dev/null ...` and a fresh clone without `make hooks` skip them, and the
   project has no required server-side check (hosted workflows run the unit, browser, memory and MongoDB suites and the

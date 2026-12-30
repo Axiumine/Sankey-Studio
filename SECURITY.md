@@ -79,7 +79,8 @@ Hosted workflows run lint, strict typing, the code caps, the unit tests with the
 budgets, the browser and real-MongoDB end-to-end tests, Semgrep and Trivy on every push to `main` and every pull
 request (mutation testing on the pull requests that change code, tests or dependencies), on the maintainer's self-hosted runners; other workflows publish releases, run Trivy
 weekly, run CodeQL, run the OpenSSF Scorecard and fuzz the parsers. Nothing requires any of them to pass. The
-maintainer's git hooks run the fast ones before a commit or push; Qodana runs only in `release.yml`, when a release
+maintainer's git hooks run only lint, types, code caps and the commit-message check before a commit or push;
+Qodana runs only in `release.yml`, when a release
 tag is pushed. The
 checks are:
 strict typing, a test suite with 100% line and branch coverage and a mutation-score gate,

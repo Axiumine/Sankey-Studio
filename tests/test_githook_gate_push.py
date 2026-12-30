@@ -9,39 +9,24 @@ from typing import TYPE_CHECKING
 import pytest
 from scripts import githook_push as push
 from scripts.githook_git import GitError
-from scripts.githook_plan import CHECK_ORDER
 from scripts.githook_runner import GateInterruptedError
 from scripts.githook_stamps import GateLock
 
 from tests.githook_support import (
     ZERO,
-    Case,
     Rig,
-    case_id,
     commit_file,
     make_rig,
     push_line,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
+    from scripts.githook_exec import Gate
+
 FAST = ["lint", "typecheck", "caps"]
-PUSH_TIER = ["fast", "cov", "memray", "e2e"]
-PUSH_LABELS = [*FAST, "cov", "memray", "e2e"]
-PROBES = ["preflight-docker", "preflight-rs"]
-RELEASE_LABELS = [
-    *PROBES,
-    *PUSH_LABELS,
-    "semgrep-test",
-    "semgrep",
-    "trivy",
-    "ping-once",
-    "e2e-mongo",
-    "e2e-mongo-rs",
-    "mutate",
-    "mutate-gate",
-]
 
 
 @pytest.fixture
@@ -90,7 +75,7 @@ def test_a_delete_next_to_a_real_ref_is_skipped(rig: Rig) -> None:
         "refs/heads/feature", feature, "refs/heads/feature"
     )
     assert go(rig, text) == 0
-    assert rig.runner.labels == PUSH_LABELS
+    assert rig.runner.labels == FAST
 
 
 # --------------------------------------------------------------------------- ref -> checks
@@ -115,39 +100,15 @@ def prepare(rig: Rig, kind: str) -> str:
     return push_line("refs/tags/v2", sha_of(rig, "refs/tags/v2"), "refs/tags/v2")
 
 
-REF_CHECKS = [
-    Case("branch", PUSH_LABELS, "a branch"),
-    Case("other name", PUSH_LABELS, "a branch under another remote name"),
-    Case("main", RELEASE_LABELS, "main"),
-    Case("feature:main", RELEASE_LABELS, "feature:main"),
-    Case("tag", RELEASE_LABELS, "a lightweight tag"),
-    Case("annotated", RELEASE_LABELS, "an annotated tag"),
-]
+REF_KINDS = ["branch", "other name", "main", "feature:main", "tag", "annotated"]
 
 
-@pytest.mark.parametrize("case", REF_CHECKS, ids=case_id)
-def test_each_pushed_ref_runs_the_checks_of_its_tier_in_order(
-    rig: Rig, case: Case[str, list[str]]
-) -> None:
-    text = prepare(rig, case.given)
+@pytest.mark.parametrize("kind", REF_KINDS)
+def test_every_pushed_ref_runs_fast_only_and_stamps_the_pushed_tree(rig: Rig, kind: str) -> None:
+    text = prepare(rig, kind)
     assert go(rig, text) == 0
-    assert rig.runner.labels == case.expected
-
-
-def test_every_check_of_the_tier_is_stamped_for_the_pushed_tree(rig: Rig) -> None:
-    text = prepare(rig, "feature:main")
-    tree = rig.tree()
-    assert go(rig, text) == 0
-    assert all(rig.stamped(name, tree) for name in CHECK_ORDER)
-    assert rig.gate.store.path("security", f"{rig.gate.scoped(tree)}.20261015").is_file()
-    assert not rig.stamped("fast", rig.tree("main"))
-
-
-def test_a_branch_push_leaves_the_release_checks_alone(rig: Rig) -> None:
-    text = prepare(rig, "branch")
-    go(rig, text)
-    tree = rig.tree()
-    assert [name for name in CHECK_ORDER if rig.stamped(name, tree)] == PUSH_TIER
+    assert rig.runner.labels == FAST
+    assert rig.stamped(rig.tree())
 
 
 def test_an_annotated_tag_is_checked_through_the_tree_of_its_commit(rig: Rig) -> None:
@@ -155,7 +116,7 @@ def test_an_annotated_tag_is_checked_through_the_tree_of_its_commit(rig: Rig) ->
     tag_object = sha_of(rig, "refs/tags/v2")
     assert tag_object != sha_of(rig, "feature")
     assert go(rig, text) == 0
-    assert rig.stamped("fast", rig.tree("feature"))
+    assert rig.stamped(rig.tree("feature"))
 
 
 def test_a_commit_with_the_same_tree_as_head_is_checked_by_that_tree(rig: Rig) -> None:
@@ -163,113 +124,65 @@ def test_a_commit_with_the_same_tree_as_head_is_checked_by_that_tree(rig: Rig) -
     rig.git("commit", "-q", "--allow-empty", "-m", "chore: amend without changes")
     assert sha_of(rig) != pushed
     assert go(rig, push_line("refs/heads/main", pushed, "refs/heads/main")) == 0
-    assert rig.stamped("fast", rig.tree())
+    assert rig.stamped(rig.tree())
 
 
 # --------------------------------------------------------------------------- stamps and resume
 
 
-def test_nothing_runs_when_every_required_check_has_a_stamp(rig: Rig) -> None:
+def test_nothing_runs_when_the_pushed_tree_has_a_stamp(rig: Rig) -> None:
     text = prepare(rig, "branch")
-    rig.stamp_all(PUSH_TIER, rig.tree())
+    rig.stamp(rig.tree())
     assert go(rig, text) == 0
     assert rig.runner.calls == []
-    tree12 = rig.tree()[:12]
     assert lines_of(rig) == [
-        *(
-            f"gate: {name}: stamp found (took 1.5s, finished 2026-10-15T12:00:00Z) for {tree12}"
-            for name in PUSH_TIER
-        ),
+        f"gate: fast: stamp found (took 1.5s, finished 2026-10-15T12:00:00Z) for {rig.tree()[:12]}",
         "gate: every required check has a stamp for the pushed tree(s)",
     ]
 
 
 def test_stamps_of_a_dirty_or_wrong_tree_are_enough_when_nothing_has_to_run(rig: Rig) -> None:
     text = prepare(rig, "branch")
-    rig.stamp_all(PUSH_TIER, rig.tree())
+    rig.stamp(rig.tree())
     rig.git("checkout", "-q", "main")
     (rig.root / "u.txt").write_text("dirty\n", encoding="utf-8")
     assert go(rig, text) == 0
     assert rig.runner.calls == []
 
 
-def test_a_failing_check_refuses_the_push_and_keeps_the_stamps_that_passed(rig: Rig) -> None:
+@pytest.mark.parametrize("failing", FAST)
+def test_a_failing_step_refuses_the_push_and_the_next_never_starts(rig: Rig, failing: str) -> None:
     text = prepare(rig, "branch")
-    rig.runner.codes["memray"] = 3
+    rig.runner.codes[failing] = 3
     assert go(rig, text) == 1
-    assert rig.runner.labels == [*FAST, "cov", "memray"]
-    tree = rig.tree()
-    assert [name for name in PUSH_TIER if rig.stamped(name, tree)] == ["fast", "cov"]
+    assert rig.runner.labels == FAST[: FAST.index(failing) + 1]
+    assert not rig.stamped(rig.tree())
     assert lines_of(rig)[-2:] == [
-        f"gate: FAILED memray (exit 3); log: {rig.gate.log_dir / 'memray.log'}",
-        "gate: push refused: memray failed (exit 3); checks that passed keep their stamps",
+        f"gate: FAILED fast (exit 3); log: {rig.gate.log_dir / 'fast.log'}",
+        "gate: push refused: fast failed (exit 3); checks that passed keep their stamps",
     ]
 
 
-def test_a_second_push_resumes_with_the_check_that_failed(rig: Rig) -> None:
+def test_a_second_push_runs_a_failed_check_again(rig: Rig) -> None:
     text = prepare(rig, "branch")
-    rig.runner.codes["memray"] = 3
+    rig.runner.codes["lint"] = 3
     go(rig, text)
     rig.runner.calls.clear()
     rig.runner.codes.clear()
-    rig.out.truncate(0)
-    rig.out.seek(0)
     assert go(rig, text) == 0
-    assert rig.runner.labels == ["memray", "e2e"]
-    tree12 = rig.tree()[:12]
-    assert (
-        f"gate: fast: stamp found (took 14.0s, finished 2026-10-15T12:30:00Z) for {tree12}"
-        in rig.text
-    )
-    assert all(rig.stamped(name, rig.tree()) for name in PUSH_TIER)
+    assert rig.runner.labels == FAST
+    assert rig.stamped(rig.tree())
 
 
-@pytest.mark.parametrize("failing", ["lint", "cov", "e2e"])
-def test_the_check_after_a_failure_never_starts(rig: Rig, failing: str) -> None:
+def test_a_tree_that_changes_during_the_check_voids_the_stamp_and_refuses(rig: Rig) -> None:
     text = prepare(rig, "branch")
-    rig.runner.codes[failing] = 1
-    assert go(rig, text) == 1
-    assert rig.runner.labels[-1] == failing
-
-
-def test_a_junit_failure_refuses_the_push_like_any_other_failure(rig: Rig) -> None:
-    text = prepare(rig, "branch")
-    rig.runner.skips["e2e"] = ("no chrome",)
-    assert go(rig, text) == 1
-    assert "gate: e2e: junit: skipped test tests.test_skip::test_skip_0 (no chrome)" in lines_of(
-        rig
+    rig.runner.effects["lint"] = lambda: (rig.root / "stray.txt").write_text(
+        "x\n", encoding="utf-8"
     )
-    assert lines_of(rig)[-1] == (
-        "gate: push refused: e2e failed (exit 1); checks that passed keep their stamps"
-    )
-
-
-def test_a_tree_that_changes_during_a_check_voids_that_stamp_and_refuses(rig: Rig) -> None:
-    text = prepare(rig, "branch")
-    rig.runner.effects["cov"] = lambda: (rig.root / "stray.txt").write_text("x\n", encoding="utf-8")
     assert go(rig, text) == 1
-    assert rig.stamped("fast", rig.tree())
-    assert not rig.stamped("cov", rig.tree())
+    assert not rig.stamped(rig.tree())
     assert "the working tree changed while it ran, no stamp written" in rig.text
-    assert lines_of(rig)[-1].startswith("gate: push refused: cov failed (exit 1)")
-
-
-def test_the_release_checks_stamped_earlier_are_not_run_again(rig: Rig) -> None:
-    text = prepare(rig, "main")
-    names = ["fast", "cov", "memray", "e2e", "e2e-mongo", "e2e-mongo-rs", "mutation"]
-    rig.stamp_all(names, rig.tree())
-    assert go(rig, text) == 0
-    assert rig.runner.labels == ["preflight-docker", "semgrep-test", "semgrep", "trivy"]
-
-
-def test_a_security_stamp_of_yesterday_does_not_count_today(rig: Rig) -> None:
-    text = prepare(rig, "main")
-    rig.stamp_all(CHECK_ORDER, rig.tree())
-    assert go(rig, text) == 0
-    assert rig.runner.calls == []
-    rig.clock.advance(days=1)
-    assert go(rig, text) == 0
-    assert rig.runner.labels == ["preflight-docker", "semgrep-test", "semgrep", "trivy"]
+    assert lines_of(rig)[-1].startswith("gate: push refused: fast failed (exit 1)")
 
 
 def test_an_interrupt_unwinds_the_push_and_frees_the_lock(rig: Rig) -> None:
@@ -278,22 +191,29 @@ def test_an_interrupt_unwinds_the_push_and_frees_the_lock(rig: Rig) -> None:
     def interrupt() -> None:
         raise GateInterruptedError(15)
 
-    rig.runner.effects["cov"] = interrupt
+    rig.runner.effects["lint"] = interrupt
     with pytest.raises(GateInterruptedError):
         go(rig, text)
-    assert rig.stamped("fast", rig.tree())
-    assert not rig.stamped("cov", rig.tree())
+    assert not rig.stamped(rig.tree())
     with GateLock(rig.gate.lock_path, "free"):
         pass
 
 
-def test_a_check_stamped_by_someone_else_meanwhile_is_skipped(rig: Rig) -> None:
+def test_a_tree_stamped_by_someone_else_meanwhile_is_skipped(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     text = prepare(rig, "branch")
     tree = rig.tree()
-    rig.runner.effects["lint"] = lambda: rig.stamp("memray", tree)
+    real = push.worktree_refusal
+
+    def stamp_after_the_checkout_test(gate: Gate, jobs: Sequence[push.Planned]) -> str | None:
+        rig.stamp(tree)
+        return real(gate, jobs)
+
+    monkeypatch.setattr(push, "worktree_refusal", stamp_after_the_checkout_test)
     assert go(rig, text) == 0
-    assert "memray" not in rig.runner.labels
-    assert "gate: memray: stamped meanwhile, skipped" in lines_of(rig)
+    assert rig.runner.calls == []
+    assert "gate: fast: stamped meanwhile, skipped" in lines_of(rig)
 
 
 # --------------------------------------------------------------------------- refusals
@@ -307,21 +227,11 @@ def test_head_must_be_the_pushed_commit_and_the_message_says_how_to_fix_it(rig: 
     assert lines_of(rig) == [
         "gate: refusing to run checks: HEAD is not the commit being pushed",
         (
-            f"gate:   refs/heads/feature ({feature[:12]}) needs fast, cov, memray, e2e; "
+            f"gate:   refs/heads/feature ({feature[:12]}) needs fast; "
             f"its tree is {rig.tree('feature')[:12]} but the tree of HEAD is {rig.tree()[:12]}"
         ),
         "gate: check it out (git checkout feature) and push again",
     ]
-
-
-def test_a_push_of_main_from_another_branch_asks_for_that_branch(rig: Rig) -> None:
-    feature = ahead(rig)
-    rig.git("checkout", "-q", "main")
-    assert go(rig, push_line("refs/heads/feature", feature, "refs/heads/main")) == 1
-    assert (
-        "needs fast, cov, memray, e2e, security, e2e-mongo, e2e-mongo-rs, mutation;"
-    ) in rig.text
-    assert lines_of(rig)[-1] == "gate: check it out (git checkout feature) and push again"
 
 
 def test_a_dirty_tree_is_refused_with_the_status_lines(rig: Rig) -> None:
@@ -351,36 +261,15 @@ def test_at_most_twenty_status_lines_are_listed(rig: Rig, files: int, shown: int
     assert len(listed) == shown
 
 
-def test_an_offline_switch_is_refused_before_the_checkout_is_even_looked_at(rig: Rig) -> None:
-    feature = ahead(rig)
-    rig.git("checkout", "-q", "main")
-    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SEMGREP_OFFLINE": "1"}
-    assert go(rig, push_line("refs/heads/feature", feature, "refs/heads/main")) == 1
-    assert lines_of(rig) == [
-        (
-            "gate: refusing to run security: SEMGREP_OFFLINE is set; "
-            "offline switches weaken the scans, unset it"
-        )
-    ]
-    assert rig.runner.calls == []
-
-
-def test_an_offline_switch_does_not_matter_for_a_push_without_scans(rig: Rig) -> None:
-    text = prepare(rig, "branch")
-    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SEMGREP_OFFLINE": "1", "TRIVY_OFFLINE": "1"}
-    assert go(rig, text) == 0
-    assert rig.runner.labels == PUSH_LABELS
-
-
 def test_a_push_while_another_gate_runs_is_refused_with_the_holder(rig: Rig) -> None:
     text = prepare(rig, "branch")
-    with GateLock(rig.gate.lock_path, "pid 42, run release, started 2026-10-15T09:00:00Z"):
+    with GateLock(rig.gate.lock_path, "pid 42, run, started 2026-10-15T09:00:00Z"):
         assert go(rig, text) == 1
     assert rig.runner.calls == []
     assert lines_of(rig) == [
         (
             f"gate: another gate run holds {rig.gate.lock_path} "
-            "(pid 42, run release, started 2026-10-15T09:00:00Z); wait for it to finish"
+            "(pid 42, run, started 2026-10-15T09:00:00Z); wait for it to finish"
         )
     ]
 
@@ -400,12 +289,12 @@ def test_two_refs_with_different_trees_cannot_both_be_checked_from_one_checkout(
 def test_a_stamped_second_tree_does_not_get_in_the_way(rig: Rig) -> None:
     main_sha = sha_of(rig)
     feature = ahead(rig)
-    rig.stamp_all(CHECK_ORDER, rig.tree("main"))
+    rig.stamp(rig.tree("main"))
     text = push_line("refs/heads/feature", feature, "refs/heads/feature") + push_line(
         "refs/heads/main", main_sha, "refs/heads/main"
     )
     assert go(rig, text) == 0
-    assert rig.runner.labels == PUSH_LABELS
+    assert rig.runner.labels == FAST
 
 
 def test_a_malformed_line_and_an_unknown_commit_raise_for_the_caller_to_report(rig: Rig) -> None:
@@ -422,67 +311,45 @@ def test_a_malformed_line_and_an_unknown_commit_raise_for_the_caller_to_report(r
 def test_a_dry_run_prints_the_plan_and_fails_when_work_is_pending(rig: Rig) -> None:
     track_origin(rig)
     text = prepare(rig, "branch")
-    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, text) == 1
     tree12 = rig.tree()[:12]
     assert lines_of(rig) == [
         "plan: commit messages of 1 new commit(s) are checked",
-        f"plan: pre-push refs/heads/feature -> refs/heads/feature tier=push tree={tree12}",
+        f"plan: pre-push refs/heads/feature -> refs/heads/feature tree={tree12}",
         "plan:   fast RUN",
-        "plan:   cov RUN",
-        "plan:   memray RUN",
-        "plan:   e2e RUN",
-        "gate: dry run: 4 check(s) would run, nothing was run",
+        "gate: dry run: 1 check(s) would run, nothing was run",
     ]
     assert rig.runner.calls == []
     assert rig.judge.seen == ["feat: feature work"]
     assert not rig.gate.store.base.exists()
 
 
-def test_a_dry_run_passes_when_every_check_is_stamped(rig: Rig) -> None:
+def test_a_dry_run_passes_when_the_tree_is_stamped(rig: Rig) -> None:
     text = prepare(rig, "branch")
-    rig.stamp_all(PUSH_TIER, rig.tree())
-    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
+    rig.stamp(rig.tree())
+    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, text) == 0
     assert "plan:   fast STAMPED (took 1.5s, finished 2026-10-15T12:00:00Z)" in lines_of(rig)
-    assert "RUN" not in [line.split()[-1] for line in lines_of(rig) if line.startswith("plan:   ")]
-
-
-def test_a_dry_run_of_a_release_push_names_its_tier_and_the_offline_refusal(rig: Rig) -> None:
-    text = prepare(rig, "feature:main")
-    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1", "TRIVY_OFFLINE": "1"}
-    assert go(rig, text) == 1
-    assert "tier=release" in rig.text
-    assert "refs/heads/feature -> refs/heads/main" in rig.text
-    assert (
-        "plan: would refuse: gate: refusing to run security: TRIVY_OFFLINE is set; "
-        "offline switches weaken the scans, unset it"
-    ) in lines_of(rig)
-    assert "check(s) would run" in lines_of(rig)[-1]
-    assert lines_of(rig)[-1] == "gate: dry run: 8 check(s) would run, nothing was run"
 
 
 def test_the_dry_run_argument_overrides_the_environment(rig: Rig) -> None:
     text = prepare(rig, "branch")
     assert push.pre_push(rig.gate, "origin", text, dry_run=True) == 1
     assert rig.runner.calls == []
-    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
     assert push.pre_push(rig.gate, "origin", text, dry_run=False) == 0
-    assert rig.runner.labels == PUSH_LABELS
+    assert rig.runner.labels == FAST
 
 
 def test_a_dry_run_with_nothing_to_push_says_so_and_passes(rig: Rig) -> None:
-    rig.gate.environ = {"SANKEY_GATE_FULL": "1", "SANKEY_GATE_DRY_RUN": "1"}
+    rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
     assert go(rig, "") == 0
     assert rig.text == "gate: nothing to check, no ref is created or updated\n"
 
 
-@pytest.mark.parametrize("environ", [{}, {"SANKEY_GATE_FULL": "0"}], ids=["unset", "off"])
-@pytest.mark.parametrize("kind", ["main", "branch", "tag"])
-def test_without_the_full_switch_a_push_runs_the_fast_check_only(
-    rig: Rig, kind: str, environ: dict[str, str]
-) -> None:
-    text = prepare(rig, kind)
-    rig.gate.environ = environ
+def test_the_removed_full_switch_changes_nothing(rig: Rig) -> None:
+    text = prepare(rig, "feature:main")
+    rig.gate.environ = {"SANKEY_GATE_" + "FULL": "1"}
     assert go(rig, text) == 0
-    assert rig.runner.labels == ["lint", "typecheck", "caps"]
+    assert rig.runner.labels == FAST

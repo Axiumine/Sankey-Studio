@@ -3,10 +3,10 @@
 """Process side of the hook gate: the environment of a check, the runner seam, signals.
 
 ``Runner`` is the seam the tests replace; ``SubprocessRunner`` is the real one. A child gets its
-own session (``start_new_session``), so ``make``, pytest, browsers and docker clients form one
+own session (``start_new_session``), so ``make``, uv and the tools they start form one
 process group that SIGTERM, SIGINT and SIGHUP of the gate take down as a whole before the gate
 exits with ``128 + signal``: the group gets SIGTERM, up to ``GRACE_SECONDS`` to end (not only the
-leader: a docker client or a browser driver needs a moment to stop what it started), then SIGKILL.
+leader: what it started needs a moment to stop), then SIGKILL.
 This replaces the bash ``cmd & wait $!`` plus ``trap`` idiom: Python runs its handler as soon as
 the blocking read is interrupted, so nothing is deferred until the child ends.
 """
@@ -22,8 +22,6 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, BinaryIO, Final, Protocol, TextIO
 
-from scripts.githook_plan import MONGO_ENV
-
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from pathlib import Path
@@ -33,8 +31,6 @@ GRACE_SECONDS: Final = 10.0
 GROUP_POLL_SECONDS: Final = 0.05
 READ_SIZE: Final = 65536
 POLL_SECONDS: Final = 0.5
-#: Variables dropped from every child: they could weaken or redirect a check.
-DROPPED_ENV: Final = ("PYTEST_ADDOPTS", MONGO_ENV)
 
 
 class GateInterruptedError(Exception):
@@ -62,7 +58,7 @@ def build_child_env(
     base: Mapping[str, str], local_git_vars: tuple[str, ...], home: Path
 ) -> dict[str, str]:
     """Environment of a check: git's local variables gone, uv locked, ``~/.local/bin`` on PATH."""
-    env = {k: v for k, v in base.items() if k not in local_git_vars and k not in DROPPED_ENV}
+    env = {k: v for k, v in base.items() if k not in local_git_vars}
     local_bin = str(home / ".local" / "bin")
     parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
     env["PATH"] = os.pathsep.join([local_bin, *(p for p in parts if p != local_bin)])
@@ -126,7 +122,7 @@ def raise_interrupt(signum: int, _frame: object) -> None:
 
 
 def install_gate_signals() -> None:
-    """Between children a termination signal still unwinds (Mongo gets stopped, locks freed)."""
+    """Between children a termination signal still unwinds (locks get freed)."""
     for sig in FORWARDED:
         signal.signal(sig, raise_interrupt)
 

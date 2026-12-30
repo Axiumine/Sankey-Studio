@@ -30,13 +30,11 @@ LOCAL_VARS = ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE")
 # --------------------------------------------------------------------------- build_child_env
 
 
-def test_the_child_env_loses_git_local_variables_and_the_two_weakening_variables() -> None:
+def test_the_child_env_loses_the_git_local_variables_only() -> None:
     base = {
         "GIT_DIR": "/r/.git",
         "GIT_INDEX_FILE": "/r/.git/index.lock",
         "GIT_WORK_TREE": "/r",
-        "PYTEST_ADDOPTS": "-x --no-cov",
-        "SANKEY_TEST_MONGO_URI": "mongodb://elsewhere",
         "SANKEY_MONGO_URI": "mongodb://kept",
         "HOME": "/home/dev",
         "LANG": "C.UTF-8",
@@ -45,7 +43,6 @@ def test_the_child_env_loses_git_local_variables_and_the_two_weakening_variables
     env = runner.build_child_env(base, LOCAL_VARS, HOME)
     assert sorted(env) == ["HOME", "LANG", "PATH", "SANKEY_MONGO_URI", "UV_LOCKED"]
     assert env["SANKEY_MONGO_URI"] == "mongodb://kept"
-    assert runner.DROPPED_ENV == ("PYTEST_ADDOPTS", "SANKEY_TEST_MONGO_URI")
 
 
 def test_variables_git_does_not_call_local_stay() -> None:

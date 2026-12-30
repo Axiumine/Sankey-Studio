@@ -28,14 +28,12 @@ Contents
   Both are kept in a gitignored `.env` in the lead maintainer's checkout (either can also be given
   through the process environment). Neither is needed to run or build the application, to run the
   unit suite or to run the main end-to-end suite; The token is needed by the `qodana` job of
-  `release.yml` and by `make qodana`; the URI by the `e2e-mongo-rs` check of a full gate and its
-  preflight probe.
+  `release.yml` and by `make qodana`; the URI by `make e2e-mongo-rs`.
 * The project has no PyPI token and no GitHub secret that holds a credential. The release workflow reads two organisation secrets that are not credentials, `INFISICAL_URL` (an address) and `INFISICAL_CA_CERTS` (a CA certificate), and repository variables; Infisical logs the Qodana job in with GitHub's OIDC token ([release.md](release.md#qodana-and-infisical)). Releases use PyPI trusted publishing
   (OIDC), so no publishing credential is stored in the repository or in the GitHub settings.
 * The checks that guard against secrets are Trivy, Semgrep (the registry pack `p/secrets` and two
   project rules), unit and end-to-end tests that scan responses and logs for a test password, and
-  GitHub secret scanning with push protection. Trivy and Semgrep run in the git hooks, which are
-  client-side and can be bypassed, and only for a push of `main` or a tag. The hosted workflows
+  GitHub secret scanning with push protection. No git hook runs them. The hosted workflows
   (`ci-security.yml` among them) run Semgrep and Trivy on every push to `main` and every pull request,
   and nothing requires them to pass. See [Limits](#limits).
 * The application keeps the connection strings of its users in `credentials.json`, a file apart
@@ -51,8 +49,8 @@ Contents
 
 | Secret | What it opens | Where it lives | Used by |
 |---|---|---|---|
-| `QODANA_TOKEN` | The Qodana Cloud project token for the Ultimate Plus licence; results are uploaded to Qodana Cloud | Infisical (`infisical.tdweb.it`, project `Sankey Studio`, Production, `/`). By hand, also `.env` at the repository root of the lead maintainer's checkout (gitignored) or the process environment; `.env.example` names the key with an empty value | `scripts/qodana.sh`: the `qodana` job of `release.yml` (GitHub OIDC, [release.md](release.md#qodana-and-infisical)), `make qodana` (no hook or gate tier runs it) |
-| `SANKEY_TEST_MONGO_RS_URI` | A MongoDB user on a replica set that the maintainer runs. The tests use only the database named in the URI path, which must be empty | The process environment, else the same `.env` ([e2e.md](e2e.md#replica-set) shows the form; `.env.example` does not list this key) | `tests/e2e/mongo_rs` (`make e2e-mongo-rs`, `make preflight-rs`) and the `e2e-mongo-rs` check of a push of `main` or a tag |
+| `QODANA_TOKEN` | The Qodana Cloud project token for the Ultimate Plus licence; results are uploaded to Qodana Cloud | Infisical (`infisical.tdweb.it`, project `Sankey Studio`, Production, `/`). By hand, also `.env` at the repository root of the lead maintainer's checkout (gitignored) or the process environment; `.env.example` names the key with an empty value | `scripts/qodana.sh`: the `qodana` job of `release.yml` (GitHub OIDC, [release.md](release.md#qodana-and-infisical)), `make qodana` (no hook runs it) |
+| `SANKEY_TEST_MONGO_RS_URI` | A MongoDB user on a replica set that the maintainer runs. The tests use only the database named in the URI path, which must be empty | The process environment, else the same `.env` ([e2e.md](e2e.md#replica-set) shows the form; `.env.example` does not list this key) | `tests/e2e/mongo_rs` (`make e2e-mongo-rs`) |
 
 Day-to-day work needs neither. The unit tests use mongomock, an autouse guard removes the `SANKEY_*`
 variables from the environment of every test (a test marked `mongo` or `mongo_rs` keeps its one
@@ -93,7 +91,7 @@ listed here and covered by [Rotation and revocation](#rotation-and-revocation):
 ## Storage rules
 
 * A project secret goes in the `.env` at the root of the lead maintainer's checkout or in the
-  process environment of whoever runs the gate or `make qodana`, and nowhere else. `.gitignore` excludes `.env` and
+  process environment of whoever runs `make e2e-mongo-rs` or `make qodana`, and nowhere else. `.gitignore` excludes `.env` and
   `.env.*` and re-includes `.env.example`, which holds the key name and no value. As far as the
   scanners below can tell, the repository holds no real credential.
 * Never copy a secret into the repository, a commit message, an issue, a pull request, a document,
@@ -103,7 +101,7 @@ listed here and covered by [Rotation and revocation](#rotation-and-revocation):
   into its own process (so every variable in the file, the replica-set URI included when it is kept
   there, is in the environment of the Qodana run); it never prints it, never writes it to a file
   and never puts it on a command line. `tests/e2e/support/rs_env.py` takes one key only, see the
-  next point. The hook gate never opens `.env` ([Fail-closed rules](quality.md#fail-closed-rules)),
+  next point. The hook gate never opens `.env`,
   and `CLAUDE.md` tells agent sessions not to read, print or copy it
   ([Scanners](quality.md#scanners)); that is an instruction, not a technical block. The application
   itself does not read `.env`: it reads `SANKEY_*` environment variables and its flags only. Docker
@@ -162,12 +160,12 @@ force-push, nothing else.
 | Layer | Where it runs | What it covers | What it does not cover |
 |---|---|---|---|
 | `.gitignore` | Every clone | `.env` and `.env.*` (not `.env.example`), `data/`, and `credentials.json` with the `.corrupt-<n>` copies of it and of `settings.json` | Other file names (there are no patterns for key or certificate files, and a `settings.json` outside `data/` is not ignored) and `git add -f` |
-| Trivy secret scan (`make trivy`, [Scanners](quality.md#scanners)) | The `security` check of a push of `main` or a tag, in the maintainer's hooks | Files of the working tree, with HIGH and CRITICAL findings failing the check | Git history, pushes of other branches, commits (`pre-commit` runs lint, types and caps only), and `.env`, which is skipped on purpose |
-| Semgrep registry packs, among them `p/secrets` (`make semgrep`) | Same `security` check, on `src` and `scripts` | The patterns of those packs | Tests, docs and history; the packs need the network and are dropped by `SEMGREP_OFFLINE=1`, which the gate refuses |
-| Semgrep `sankey-no-secret-in-logs` | Same `security` check, on `src` and `scripts` | A call of `debug`, `info`, `warning`, `warn`, `error`, `exception`, `critical` or `log` that is given `get_secret_value()` directly or inside an f-string | Other ways of reaching a log |
+| Trivy secret scan (`make trivy`, [Scanners](quality.md#scanners)) | `ci-security.yml` (and `make trivy` by hand) | Files of the working tree, with HIGH and CRITICAL findings failing the check | Git history, pushes of other branches, the git hooks (lint, types and caps only), and `.env`, which is skipped on purpose |
+| Semgrep registry packs, among them `p/secrets` (`make semgrep`) | `ci-security.yml` (and `make semgrep` by hand), on `src` and `scripts` | The patterns of those packs | Tests, docs and history; the packs need the network and are dropped by `SEMGREP_OFFLINE=1` |
+| Semgrep `sankey-no-secret-in-logs` | The same job, on `src` and `scripts` | A call of `debug`, `info`, `warning`, `warn`, `error`, `exception`, `critical` or `log` that is given `get_secret_value()` directly or inside an f-string | Other ways of reaching a log |
 | Semgrep `sankey-no-secret-in-exceptions` | Same | A `raise` that is given `get_secret_value()` directly or inside an f-string | Other ways of reaching an error message |
-| Unit tests (`cov`, every push): `tests/web/test_matrix_secrets.py`, `tests/web/test_schemas_secret_logs.py`, `tests/web/test_routes_graphs_secrets.py`, `tests/storage/test_settings_store.py` | Every push | A saved test password and a driver that echoes the whole URI in its error: no response body, header or log record may hold them | Secrets other than those test values |
-| End-to-end test `tests/e2e/http/test_security_secrets_flow.py` | `e2e`, every push | Drives the settings, Mongo, graph, export and page routes with a stored password, then scans every response, log record and printed line for it | Secrets other than that test password |
+| Unit tests (`cov` in `ci.yml`): `tests/web/test_matrix_secrets.py`, `tests/web/test_schemas_secret_logs.py`, `tests/web/test_routes_graphs_secrets.py`, `tests/storage/test_settings_store.py` | Pushes to `main` and pull requests | A saved test password and a driver that echoes the whole URI in its error: no response body, header or log record may hold them | Secrets other than those test values |
+| End-to-end test `tests/e2e/http/test_security_secrets_flow.py` | `e2e` in `ci-e2e.yml` | Drives the settings, Mongo, graph, export and page routes with a stored password, then scans every response, log record and printed line for it | Secrets other than that test password |
 | GitHub secret scanning | GitHub; enabled (checked on 2026-10-17) | The repository, including earlier commits, and every later push, for the secret types GitHub recognises | Types it has no pattern for; non-provider (generic) patterns and validity checks are off |
 | GitHub push protection | GitHub; enabled (checked on 2026-10-17) | A push that contains a secret of a recognised type is blocked | Same |
 
@@ -322,11 +320,10 @@ application.
 
 ## Limits
 
-* The scanners are a safety net, not a boundary. The hooks are client-side, the hosted workflows are not required,
-  and the gate runs Trivy's and Semgrep's secret detection only for a push of `main` or a tag (or
-  when someone runs `make trivy` or `make semgrep`), over the working tree, not over the history
-  and not over `.env`. The hosted `ci-security.yml` runs the same scans on every push to `main` and every
-  pull request, on a checkout of that commit, which holds no `.env` either.
+* The scanners are a safety net, not a boundary. No git hook runs them and the hosted workflows are not
+  required. The hosted `ci-security.yml` runs Trivy's and Semgrep's secret detection on every push to `main`
+  and every pull request, on a checkout of that commit, which holds no `.env`; it does not look at the
+  history.
 * The two Semgrep project rules match two code shapes. They do not prove that no secret reaches a
   log or an error by another route; the tests scan the routes they drive, and the maintainers' own
   changes get no second reviewer yet ([GOVERNANCE.md](../GOVERNANCE.md#changes-and-review)).

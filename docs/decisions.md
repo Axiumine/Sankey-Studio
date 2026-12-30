@@ -70,6 +70,7 @@ Contents
 | [ADR-50](#adr-50-the-git-hooks-run-only-the-fast-check-the-workflows-run-the-gates) | The git hooks run only the fast check; the workflows run the gates |
 | [ADR-51](#adr-51-the-qodana-token-is-read-from-infisical-with-oidc) | The Qodana token is read from Infisical with OIDC |
 | [ADR-52](#adr-52-qodana-is-not-part-of-any-local-gate) | Qodana is not part of any local gate |
+| [ADR-53](#adr-53-heavy-checks-run-only-in-ci-the-hooks-run-only-light-checks) | Heavy checks run only in CI; the hooks run only light checks |
 
 ## ADR-01 Storage protocol and graph ids
 
@@ -1082,3 +1083,15 @@ Three kinds of job stay on a GitHub runner:
 **Why.** The owner's rule: Qodana runs only when a release is made, so it has one place, the `qodana` job of `release.yml`.
 
 **Accepted risks.** A local release gate no longer shows a Qodana failure before the tag is pushed.
+
+## ADR-53 Heavy checks run only in CI; the hooks run only light checks
+
+**Status.** Supersedes the opt-in full gate of [ADR-50](#adr-50-the-git-hooks-run-only-the-fast-check-the-workflows-run-the-gates) and the tier parts of [ADR-37](#adr-37-git-hooks-are-the-one-place-the-checks-run).
+
+**Context.** ADR-50 made the hooks light by default, but the opt-in `SANKEY_GATE_FULL=1` push and `make gate-*` could still run the suites on the maintainer's computer, which loaded it to 300 on 32 cores.
+
+**Decision.** Removed: `SANKEY_GATE_FULL`; the checks `cov`, `memray`, `e2e`, `security`, `e2e-mongo`, `e2e-mongo-rs` and `mutation` of the hook gate, and its tiers; its preflight probes, its start and stop of the project MongoDB, its JUnit and skip check and its refusal of `*_OFFLINE` variables; the make targets `gate-push`, `gate-main`, `gate-release`, `check`, `ci`, `full`, `preflight-docker`, `preflight-rs` and `mongo-absent`. Kept: `commit-msg`; `fast` (lint, typecheck, caps) with its stamp on commit and push; `make gate-commit`; every make target the workflows call; `scripts/githook_junit.py`, which the `no-skipped-tests` action uses.
+
+**Why.** The owner's rule: heavy tasks run only in CI, light tasks in `pre-commit` and `pre-push`.
+
+**Accepted risks.** Nothing on the maintainer's computer proves the suites before a push: only CI does, and CI is not required.

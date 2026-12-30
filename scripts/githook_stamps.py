@@ -3,7 +3,7 @@
 """Stamps (proof that a check passed on a tree) and the one-gate-at-a-time lock.
 
 A stamp is a small JSON file at ``<git-common-dir>/hook-stamps/<check>/<key>`` where ``key`` is
-the tree hash (plus ``.YYYYMMDD`` in UTC for a dated check). It is written through a temporary
+the key of the tree (``githook_plan.scoped_key``). It is written through a temporary
 file in the same directory and ``rename``, so a reader sees all of it or none of it.
 """
 
@@ -93,7 +93,7 @@ class StampStore:
         """Create the directory of ``check`` and prove a file can be made in it (else OSError).
 
         Called before a check runs, so a stamp directory that cannot be written fails at once
-        and not after a long ``cov`` or ``e2e`` run.
+        and not after the check has run.
         """
         directory = self.base / check
         directory.mkdir(parents=True, exist_ok=True)
