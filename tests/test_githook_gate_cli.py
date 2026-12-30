@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 import pytest
 from scripts import githook_gate as cli
 from scripts.githook_exec import Gate
-from scripts.githook_plan import CHECK_ORDER
 from scripts.githook_runner import GateInterruptedError, SubprocessRunner
 
 from tests.githook_support import (
@@ -62,15 +61,13 @@ PARSED = [
         {"remote": "upstream", "url": "git@host:r.git"},
         "remote and url",
     ),
-    Case(["run", "cov"], {"command": "run", "names": ["cov"], "force": False}, "run"),
+    Case(["run"], {"command": "run", "force": False}, "run"),
+    Case(["run", "--force"], {"command": "run", "force": True}, "run forced"),
+    Case(["plan"], {"command": "plan", "hook": None}, "plan run"),
     Case(
-        ["run", "fast", "cov", "--force"],
-        {"names": ["fast", "cov"], "force": True},
-        "run several, forced",
-    ),
-    Case(["run", "--force", "push"], {"names": ["push"], "force": True}, "force first"),
-    Case(
-        ["plan", "pre-push", "origin"], {"command": "plan", "names": ["pre-push", "origin"]}, "plan"
+        ["plan", "pre-push", "upstream"],
+        {"command": "plan", "hook": "pre-push", "remote": "upstream"},
+        "plan a push",
     ),
     Case(["hooks-check"], {"command": "hooks-check"}, "hooks-check"),
 ]
@@ -85,9 +82,9 @@ def test_the_parser_reads_every_command(case: Case[list[str], dict[str, object]]
 USAGE = [
     Case([], 2, "no command"),
     Case(["nope"], 2, "unknown command"),
-    Case(["run"], 2, "run without names"),
-    Case(["plan"], 2, "plan without names"),
-    Case(["run", "--nope", "cov"], 2, "unknown option"),
+    Case(["run", "fast"], 2, "run takes no name"),
+    Case(["plan", "nope"], 2, "plan of an unknown hook"),
+    Case(["run", "--nope"], 2, "unknown option"),
     Case(["hooks-check", "extra"], 2, "extra argument"),
     Case(["pre-commit", "extra"], 2, "pre-commit takes no argument here"),
     Case(["pre-push", "a", "b", "c"], 2, "too many arguments"),
@@ -110,7 +107,7 @@ def test_a_usage_error_exits_with_two_before_anything_else_happens(
 def test_a_passing_hook_exits_zero_and_leaves_a_stamp(rig: Rig) -> None:
     assert run_main(rig, "pre-commit") == 0
     assert rig.runner.labels == FAST
-    assert rig.stamped("fast", rig.tree())
+    assert rig.stamped(rig.tree())
 
 
 def test_a_failing_check_exits_one_whatever_its_own_code(rig: Rig) -> None:
@@ -125,12 +122,12 @@ def test_pre_merge_commit_is_the_same_gate_as_pre_commit(rig: Rig) -> None:
     assert rig.runner.labels == FAST
 
 
-def test_run_executes_the_named_tier_on_head(rig: Rig) -> None:
-    assert run_main(rig, "run", "commit") == 0
+def test_run_executes_fast_on_head(rig: Rig) -> None:
+    assert run_main(rig, "run") == 0
     assert rig.runner.labels == FAST
-    assert run_main(rig, "run", "commit") == 0
+    assert run_main(rig, "run") == 0
     assert rig.runner.labels == FAST
-    assert run_main(rig, "run", "commit", "--force") == 0
+    assert run_main(rig, "run", "--force") == 0
     assert rig.runner.labels == FAST * 2
 
 
@@ -139,7 +136,7 @@ def test_pre_push_reads_the_ref_lines_from_stdin(rig: Rig) -> None:
     sha = commit_file(rig.root, "f.txt", "f\n", "feat: f")
     text = push_line("refs/heads/feature", sha, "refs/heads/feature")
     assert run_main(rig, "pre-push", "origin", "https://x.invalid/r.git", stdin=text) == 0
-    assert rig.runner.labels == [*FAST, "cov", "memray", "e2e"]
+    assert rig.runner.labels == FAST
 
 
 def test_pre_push_passes_the_remote_name_to_the_message_check(rig: Rig) -> None:
@@ -162,7 +159,7 @@ def test_the_default_input_is_the_standard_input(rig: Rig, monkeypatch: pytest.M
     sha = rig.git("rev-parse", "HEAD")
     line = push_line("refs/heads/main", sha, "refs/heads/main", ZERO)
     monkeypatch.setattr(sys, "stdin", io.StringIO(f"(delete) {ZERO} refs/heads/x {sha}\n" + line))
-    rig.stamp_all(CHECK_ORDER, rig.tree())
+    rig.stamp(rig.tree())
     assert cli.main(["pre-push"], gate=rig.gate) == 0
     assert "every required check has a stamp" in rig.text
 
@@ -170,10 +167,10 @@ def test_the_default_input_is_the_standard_input(rig: Rig, monkeypatch: pytest.M
 # --------------------------------------------------------------------------- plan and hooks-check
 
 
-def test_plan_of_checks_and_tiers_prints_and_exits_zero(rig: Rig) -> None:
-    assert run_main(rig, "plan", "push") == 0
+def test_plan_without_a_hook_prints_and_exits_zero(rig: Rig) -> None:
+    assert run_main(rig, "plan") == 0
     tree12 = rig.tree()[:12]
-    assert rig.text.splitlines()[0] == f"plan: run push tree={tree12}"
+    assert rig.text.splitlines()[0] == f"plan: run tree={tree12}"
     assert rig.runner.calls == []
 
 
@@ -188,7 +185,7 @@ def test_plan_of_pre_push_reads_stdin_and_always_exits_zero(rig: Rig) -> None:
     sha = commit_file(rig.root, "f.txt", "f\n", "feat: f")
     text = push_line("refs/heads/feature", sha, "refs/heads/main")
     assert run_main(rig, "plan", "pre-push", stdin=text) == 0
-    assert "tier=release" in rig.text
+    assert "refs/heads/feature -> refs/heads/main" in rig.text
     assert "gate: dry run" in rig.text
     assert rig.runner.calls == []
     assert rig.judge.seen == ["feat: f", "chore: first commit"]
@@ -200,7 +197,7 @@ def test_plan_of_pre_push_reports_a_refused_message_but_still_exits_zero(rig: Ri
     text = push_line("refs/heads/feature", sha, "refs/heads/feature")
     assert run_main(rig, "plan", "pre-push", stdin=text) == 0
     assert f"gate: commit message of {sha[:12]} is refused by .githooks/commit-msg:" in rig.text
-    assert "gate: dry run: 4 check(s) would run, nothing was run" in rig.text
+    assert "gate: dry run: 1 check(s) would run, nothing was run" in rig.text
 
 
 def test_plan_of_pre_push_takes_an_optional_remote_name(rig: Rig) -> None:
@@ -211,15 +208,8 @@ def test_plan_of_pre_push_takes_an_optional_remote_name(rig: Rig) -> None:
 
 def test_plan_ignores_the_dry_run_switch_and_still_runs_nothing(rig: Rig) -> None:
     rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "0"}
-    assert run_main(rig, "plan", "fast") == 0
+    assert run_main(rig, "plan") == 0
     assert rig.runner.calls == []
-
-
-def test_a_plan_with_an_unknown_name_is_refused(
-    rig: Rig, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert run_main(rig, "plan", "nope") == 1
-    assert "gate: refusing: unknown check or tier 'nope'" in capsys.readouterr().err
 
 
 def test_hooks_check_reports_through_the_gate_output(rig: Rig) -> None:
@@ -228,18 +218,6 @@ def test_hooks_check_reports_through_the_gate_output(rig: Rig) -> None:
 
 
 # --------------------------------------------------------------------------- failures of the gate
-
-
-def test_an_unknown_check_name_is_refused_with_the_valid_names(
-    rig: Rig, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert run_main(rig, "run", "nope") == 1
-    err = capsys.readouterr().err
-    assert err == (
-        "gate: refusing: unknown check or tier 'nope'; use one of: fast, cov, memray, e2e, "
-        "security, e2e-mongo, e2e-mongo-rs, qodana, mutation, commit, push, main, release\n"
-    )
-    assert rig.runner.calls == []
 
 
 def test_a_malformed_push_line_is_refused(rig: Rig, capsys: pytest.CaptureFixture[str]) -> None:
@@ -269,7 +247,7 @@ def test_a_signal_ends_the_gate_with_128_plus_the_signal(
     assert capsys.readouterr().err == (
         "gate: interrupted (signal 15); no stamp written for the running check\n"
     )
-    assert not rig.stamped("fast", rig.tree())
+    assert not rig.stamped(rig.tree())
 
 
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGHUP, signal.SIGTERM])
@@ -291,14 +269,14 @@ def test_a_crash_of_the_gate_itself_is_never_turned_into_a_pass(rig: Rig) -> Non
     rig.runner.effects["lint"] = crash
     with pytest.raises(ZeroDivisionError):
         run_main(rig, "pre-commit")
-    assert not rig.stamped("fast", rig.tree())
+    assert not rig.stamped(rig.tree())
 
 
 def test_the_dry_run_cannot_be_used_to_get_past_a_hook(rig: Rig) -> None:
     rig.gate.environ = {"SANKEY_GATE_DRY_RUN": "1"}
     assert run_main(rig, "pre-commit") == 1
     assert rig.runner.calls == []
-    rig.stamp("fast", rig.tree())
+    rig.stamp(rig.tree())
     assert run_main(rig, "pre-commit") == 0
 
 
@@ -340,8 +318,8 @@ def test_main_builds_the_real_gate_when_none_is_given(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(rig.root)
-    assert cli.main(["plan", "fast"]) == 0
-    assert capsys.readouterr().out == f"plan: run fast tree={rig.tree()[:12]}\nplan:   fast RUN\n"
+    assert cli.main(["plan"]) == 0
+    assert capsys.readouterr().out == f"plan: run tree={rig.tree()[:12]}\nplan:   fast RUN\n"
 
 
 def test_a_real_dry_run_of_a_hook_runs_nothing_and_fails_with_work_pending(

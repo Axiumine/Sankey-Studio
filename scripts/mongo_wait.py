@@ -4,7 +4,7 @@
 
     uv run python scripts/mongo_wait.py --uri mongodb://127.0.0.1:27117 --timeout 60
 
-``--timeout 0`` makes exactly one attempt, which is how the gate asks "is it already running?".
+``--timeout 0`` makes exactly one attempt. CI uses it to wait for its MongoDB service container.
 Exit status: 0 the server answered, 1 it did not answer in time. The URI is never printed.
 """
 

@@ -9,22 +9,21 @@ Commands:
 * ``pre-commit`` / ``pre-merge-commit``  run the ``fast`` check on the index tree
 * ``pre-push [remote [url]]``  read git's ref lines on stdin; check the commit messages of the new
   commits, then run the ``fast`` check on the pushed trees that lack its stamp (see githook_push.py)
-* ``run <check|tier>... [--force]``  run those checks on HEAD's tree (what ``make gate-*`` calls)
-* ``plan <check|tier|pre-commit|pre-merge-commit|pre-push [remote]>``  print what would run
+* ``run [--force]``  run ``fast`` on HEAD's tree (what ``make gate-commit`` calls)
+* ``plan [pre-commit|pre-merge-commit|pre-push [remote]]``  print what would run
 * ``hooks-check``  verify core.hooksPath and the hook file modes
 
-Exit status: 0 all required checks are stamped or passed; 1 refused or a check failed (a failing
+Exit status: 0 every required tree is stamped or passed; 1 refused or a check failed (a failing
 git call or an OS error on the stamp, log or lock files is a refusal: ``gate: refusing: ...``);
 2 bad arguments; 128 + N a signal stopped the run. Any other failure of the gate itself (an
 uncaught exception) also exits non-zero, so a hook can never pass by crashing.
 
-Environment: ``SANKEY_GATE_FULL=1`` makes ``pre-push`` run the whole tier of each pushed ref (the
-suites, scanners, coverage and mutation that CI otherwise runs).
-``SANKEY_GATE_DRY_RUN=1`` prints the plan and runs nothing; the exit status is then
+Environment: ``SANKEY_GATE_DRY_RUN=1`` prints the plan and runs nothing; the exit status is then
 0 only when nothing would have to run, so it cannot be used to get past a hook. A ``pre-push``
 that ``git push --dry-run`` (or ``-n``) started behaves the same way; the gate finds out from the
 command lines of its ancestors (see githook_parent.py).
-Standard library only; every check runs through the Makefile (``make <target>``).
+Standard library only; the check runs through the Makefile (``make <target>``). Everything heavier
+than ``fast`` (suites, scanners, mutation testing) runs in CI only.
 """
 
 from __future__ import annotations
@@ -37,13 +36,7 @@ from typing import TYPE_CHECKING, Final, TextIO
 
 from scripts import githook_messages as msg
 from scripts.githook_exec import Gate
-from scripts.githook_flows import (
-    commit_hook,
-    hooks_check,
-    plan_commit,
-    plan_names,
-    run_names,
-)
+from scripts.githook_flows import commit_hook, hooks_check, plan_commit, plan_run, run_fast
 from scripts.githook_git import GitError, Repo
 from scripts.githook_push import pre_push
 from scripts.githook_runner import GateInterruptedError, SubprocessRunner, install_gate_signals
@@ -66,24 +59,22 @@ def build_parser() -> argparse.ArgumentParser:
     push.add_argument("remote", nargs="?", default=DEFAULT_REMOTE)
     push.add_argument("url", nargs="?", default="")
     run = commands.add_parser("run")
-    run.add_argument("names", nargs="+")
     run.add_argument("--force", action="store_true", help="run even when a stamp exists")
     plan = commands.add_parser("plan")
-    plan.add_argument("names", nargs="+")
+    plan.add_argument("hook", nargs="?", choices=(*COMMIT_HOOKS, "pre-push"))
+    plan.add_argument("remote", nargs="?", default=DEFAULT_REMOTE)
     commands.add_parser("hooks-check")
     return parser
 
 
-def plan_subject(gate: Gate, names: Sequence[str], stdin: TextIO) -> int:
-    """``plan``: a hook name (reads stdin for pre-push) or checks/tiers; always exits 0."""
-    first, rest = names[0], names[1:]
-    if first in COMMIT_HOOKS:
-        return plan_commit(gate, first)
-    if first == "pre-push":
-        remote = rest[0] if rest else DEFAULT_REMOTE
-        pre_push(gate, remote, stdin.read(), dry_run=True)
-        return 0
-    return plan_names(gate, names)
+def plan_subject(gate: Gate, args: argparse.Namespace, stdin: TextIO) -> int:
+    """``plan``: a hook name (reads stdin for pre-push) or ``run``; always exits 0."""
+    if args.hook is None:
+        return plan_run(gate)
+    if args.hook in COMMIT_HOOKS:
+        return plan_commit(gate, args.hook)
+    pre_push(gate, args.remote, stdin.read(), dry_run=True)
+    return 0
 
 
 def dispatch(gate: Gate, args: argparse.Namespace, stdin: TextIO) -> int:
@@ -93,9 +84,9 @@ def dispatch(gate: Gate, args: argparse.Namespace, stdin: TextIO) -> int:
         case "pre-push":
             return pre_push(gate, args.remote, stdin.read())
         case "run":
-            return run_names(gate, args.names, force=args.force)
+            return run_fast(gate, force=args.force)
         case "plan":
-            return plan_subject(gate, args.names, stdin)
+            return plan_subject(gate, args, stdin)
         case _:
             return hooks_check(gate)
 

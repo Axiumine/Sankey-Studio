@@ -1,4 +1,4 @@
-# End-to-end tests on the maintainer's self-hosted runners (ADR-49) through the make targets of the gate (docs/e2e.md):
+# End-to-end tests on the maintainer's self-hosted runners (ADR-49) through the make targets of the Makefile (docs/e2e.md):
 #  - e2e: the browser and HTTP suites against the app on a loopback port (mongomock), in the five
 #    shards of `make e2e`, one job each. Chrome is the one installed on the runner host
 #    (Playwright channel "chrome"), headless, started with --no-sandbox by the harness.
@@ -6,7 +6,7 @@
 #    on a free loopback port that Docker picks (several jobs can share one host).
 #  - e2e-mongo-rs: the replica-set suite (`make e2e-mongo-rs`) against a throw-away three-member set
 #    that the job starts on free loopback ports and removes again.
-# A skipped test fails a job, as in the gate. Nothing requires these jobs to pass. See ADR-48.
+# A skipped test fails a job, as in every job. Nothing requires these jobs to pass. See ADR-48.
 name: ci-e2e
 
 on:

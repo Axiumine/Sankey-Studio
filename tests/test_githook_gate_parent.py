@@ -22,8 +22,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-PUSH_TIER = ["fast", "cov", "memray", "e2e"]
-
 
 @pytest.fixture
 def rig(tmp_path: Path) -> Rig:
@@ -193,7 +191,7 @@ def test_a_dry_run_further_up_does_not_make_an_inner_real_push_a_dry_run(tmp_pat
 
 def test_no_git_push_among_the_ancestors_is_no_dry_run(tmp_path: Path) -> None:
     root = tmp_path / "proc"
-    start = write_chain(root, [*HOOK_CHAIN, ["git", "commit", "-n"], ["make", "gate-push"]])
+    start = write_chain(root, [*HOOK_CHAIN, ["git", "commit", "-n"], ["make", "gate-commit"]])
     assert parent.invoked_by_dry_run_push(start, root) is False
 
 
@@ -293,16 +291,16 @@ def test_a_git_push_dry_run_prints_the_plan_runs_nothing_and_fails_with_work_pen
     assert lines[0] == "gate: git push --dry-run: nothing is run and nothing is pushed"
     assert lines[0] == msg.PUSH_DRY_RUN
     assert lines[1].startswith("plan: commit messages of ")
-    assert lines[-1] == "gate: dry run: 4 check(s) would run, nothing was run"
+    assert lines[-1] == "gate: dry run: 1 check(s) would run, nothing was run"
     assert rig.runner.calls == []
     assert rig.judge.seen[0] == "feat: f"
     assert not rig.gate.store.base.exists()
     assert not rig.gate.lock_path.exists()
 
 
-def test_a_git_push_dry_run_passes_when_every_check_is_stamped(rig: Rig) -> None:
+def test_a_git_push_dry_run_passes_when_the_tree_is_stamped(rig: Rig) -> None:
     text = feature_push(rig)
-    rig.stamp_all(PUSH_TIER, rig.tree())
+    rig.stamp(rig.tree())
     rig.gate.git_dry_run = lambda: True
     assert push.pre_push(rig.gate, "origin", text) == 0
     assert rig.text.splitlines()[0] == msg.PUSH_DRY_RUN
@@ -312,7 +310,7 @@ def test_a_git_push_dry_run_passes_when_every_check_is_stamped(rig: Rig) -> None
 def test_a_real_push_runs_the_checks_as_before(rig: Rig) -> None:
     text = feature_push(rig)
     assert push.pre_push(rig.gate, "origin", text) == 0
-    assert rig.runner.labels == ["lint", "typecheck", "caps", "cov", "memray", "e2e"]
+    assert rig.runner.labels == ["lint", "typecheck", "caps"]
     assert msg.PUSH_DRY_RUN not in rig.text
 
 

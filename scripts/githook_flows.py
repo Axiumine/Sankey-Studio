@@ -5,22 +5,12 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from scripts import githook_messages as msg
-from scripts.githook_exec import (
-    Gate,
-    Target,
-    describe_stamp,
-    ensure_checks,
-    missing_checks,
-    offline_refusal,
-)
+from scripts.githook_exec import Gate, Target, describe_stamp, ensure_fast
 from scripts.githook_git import Snapshot, worktree_matches_index
-from scripts.githook_plan import TIER_CHECKS, Tier, resolve_names
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
+from scripts.githook_plan import FAST
 
 HOOK_NAMES: Final = ("commit-msg", "pre-commit", "pre-merge-commit", "pre-push")
 HOOKS_PATH: Final = ".githooks"
@@ -42,8 +32,8 @@ def index_target(gate: Gate) -> Target:
 def head_target(gate: Gate, *, force: bool = False) -> Target:
     """The tree of HEAD; a run is stamped only when the working tree is clean.
 
-    On a clean tree every check of the run must start on exactly this state (``baseline``): a
-    branch switch or a saved file between two checks stops the run instead of being stamped.
+    On a clean tree the check must start on exactly this state (``baseline``): a branch switch or a
+    saved file in between stops the run instead of being stamped.
     """
     repo = gate.repo
     start = Snapshot(repo.head_tree(), repo.status())
@@ -58,64 +48,55 @@ def head_target(gate: Gate, *, force: bool = False) -> Target:
     )
 
 
-def print_plan(gate: Gate, header: str, names: Sequence[str], target: Target) -> list[str]:
-    """Print one ``plan:`` line per check; returns the checks that would run."""
-    todo = missing_checks(gate, names, target)
+def print_plan(gate: Gate, header: str, target: Target) -> bool:
+    """Print the ``plan:`` lines; returns whether ``fast`` would run."""
+    stamp = None if target.force else gate.stamp_of(target.tree)
     gate.say(f"plan: {header} tree={target.tree[:12]}")
-    for name in names:
-        stamp = None if name in todo else gate.stamp_of(name, target.tree)
-        state = "RUN" if stamp is None else f"STAMPED ({describe_stamp(stamp)})"
-        gate.say(f"plan:   {name} {state}")
-    refusal = offline_refusal(gate, todo)
-    if refusal is not None:
-        gate.say(f"plan: would refuse: {refusal}")
-    if todo and not target.stampable:
+    state = "RUN" if stamp is None else f"STAMPED ({describe_stamp(stamp)})"
+    gate.say(f"plan:   {FAST.name} {state}")
+    if stamp is None and not target.stampable:
         gate.say(f"plan: a run now would not be stamped: {target.why_not_stamped}")
-    return todo
+    return stamp is None
 
 
-def dry_run_exit(gate: Gate, todo: Sequence[str]) -> int:
+def dry_run_exit(gate: Gate, pending: int) -> int:
     """A dry run passes (0) only when the real run would have nothing left to run."""
-    if todo:
-        gate.say(msg.DRY_PENDING.format(count=len(todo)))
+    if pending:
+        gate.say(msg.DRY_PENDING.format(count=pending))
         return 1
     return 0
 
 
 def commit_hook(gate: Gate, hook: str) -> int:
-    """pre-commit and pre-merge-commit: the ``commit`` tier on the index tree."""
+    """pre-commit and pre-merge-commit: ``fast`` on the index tree."""
     target = index_target(gate)
-    names = TIER_CHECKS[Tier.COMMIT]
     if gate.dry_run:
-        return dry_run_exit(gate, print_plan(gate, hook, names, target))
-    outcome = ensure_checks(gate, names, target)
+        return dry_run_exit(gate, int(print_plan(gate, hook, target)))
+    outcome = ensure_fast(gate, target)
     if outcome.code == 0:
         return 0
     template = msg.COMMIT_REFUSED if outcome.ran else msg.COMMIT_NOT_RUN
-    gate.say(template.format(check=outcome.check, code=outcome.code))
+    gate.say(template.format(check=FAST.name, code=outcome.code))
     return 1
 
 
-def run_names(gate: Gate, names: Sequence[str], *, force: bool) -> int:
-    """``run``: the named checks (or tiers) on HEAD's tree."""
-    checks = resolve_names(names)
+def run_fast(gate: Gate, *, force: bool) -> int:
+    """``run``: ``fast`` on HEAD's tree."""
     target = head_target(gate, force=force)
     if gate.dry_run:
-        return dry_run_exit(gate, print_plan(gate, "run " + " ".join(names), checks, target))
-    outcome = ensure_checks(gate, checks, target)
-    return 0 if outcome.code == 0 else 1
+        return dry_run_exit(gate, int(print_plan(gate, "run", target)))
+    return 0 if ensure_fast(gate, target).code == 0 else 1
 
 
-def plan_names(gate: Gate, names: Sequence[str]) -> int:
-    """``plan <names>``: what ``run`` would do on HEAD's tree; always exits 0."""
-    checks = resolve_names(names)
-    print_plan(gate, "run " + " ".join(names), checks, head_target(gate))
+def plan_run(gate: Gate) -> int:
+    """``plan``: what ``run`` would do on HEAD's tree; always exits 0."""
+    print_plan(gate, "run", head_target(gate))
     return 0
 
 
 def plan_commit(gate: Gate, hook: str) -> int:
     """``plan pre-commit``: what the commit hook would do now; always exits 0."""
-    print_plan(gate, hook, TIER_CHECKS[Tier.COMMIT], index_target(gate))
+    print_plan(gate, hook, index_target(gate))
     return 0
 
 

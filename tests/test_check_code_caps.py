@@ -261,7 +261,7 @@ def test_pre_commit_hook_runs_the_check_through_the_gate() -> None:
     assert hook.is_file()
     assert os.access(hook, os.X_OK)
     assert "-m scripts.githook_gate pre-commit" in hook.read_text(encoding="utf-8")
-    assert ("make", "caps") in [step.argv for step in githook_plan.CHECKS["fast"].steps]
+    assert ("make", "caps") in [step.argv for step in githook_plan.FAST.steps]
 
 
 def test_caps_are_the_documented_ones() -> None:

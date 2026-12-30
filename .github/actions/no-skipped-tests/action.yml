@@ -1,4 +1,4 @@
-# The rule of the git hooks for the hosted jobs: a JUnit report that holds a skipped test, no test
+# The rule of the hosted jobs: a JUnit report that holds a skipped test, no test
 # case at all, or a cut-off run fails the job (scripts/githook_junit.py, docs/quality.md "Git hooks").
 # A skip is how a missing browser, node or MongoDB turns a red check green. It needs uv on the PATH,
 # so a job runs astral-sh/setup-uv and checks out the repository before it.

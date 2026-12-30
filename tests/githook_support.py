@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Giovanni Manzoni
 """Helpers of the git-hook gate tests: throw-away git repos, a scripted Runner, a ready Gate.
 
-Nothing here runs a hook, docker or a real check: the Runner is a fake that records the commands
-and writes JUnit reports, and every git call happens in a repository below ``tmp_path``.
+Nothing here runs a hook or a real check: the Runner is a fake that records the commands, and every
+git call happens in a repository below ``tmp_path``.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 from scripts.githook_exec import CheckRun, Gate, Target
 from scripts.githook_flows import head_target
 from scripts.githook_git import Repo, run_git
-from scripts.githook_plan import CHECKS
+from scripts.githook_plan import FAST
 from scripts.githook_stamps import Stamp
 
 if TYPE_CHECKING:
@@ -32,8 +32,6 @@ if REPO_ROOT.name == "mutants":  # mutmut runs the tests from <root>/mutants
     REPO_ROOT = REPO_ROOT.parent
 ZERO = "0" * 40
 NOW = datetime(2026, 10, 15, 12, 30, tzinfo=UTC)
-JUNIT_ARG = "JUNIT="
-PING_SCRIPT = "scripts/mongo_wait.py"
 FINISHED = "2026-10-15T12:00:00Z"
 
 
@@ -134,33 +132,18 @@ def junit_xml(tests: int = 3, skips: Sequence[str] = (), *, closed: bool = True)
 
 
 def label_of(argv: Sequence[str]) -> str:
-    """Short name of a command: the make target, ``ping-once``/``ping-wait``, or the argv."""
-    if argv[0] == "make":
-        return argv[1]
-    if PING_SCRIPT in argv:
-        return "ping-once" if argv[-1] == "0" else "ping-wait"
-    return " ".join(argv)
-
-
-def report_dir_of(argv: Sequence[str]) -> Path | None:
-    """The directory named by a ``JUNIT=<dir>/report.xml`` argument, if there is one."""
-    for arg in argv:
-        if arg.startswith(JUNIT_ARG):
-            return Path(arg.removeprefix(JUNIT_ARG)).parent
-    return None
+    """Short name of a command: the make target, or the argv."""
+    return argv[1] if argv[0] == "make" else " ".join(argv)
 
 
 @dataclass
 class FakeRunner:
-    """A scripted ``Runner``: records every command, writes reports, returns scripted codes.
+    """A scripted ``Runner``: records every command and returns scripted codes.
 
-    ``codes``, ``skips``, ``reports`` and ``effects`` are keyed by ``label_of(argv)``.
-    A ``reports`` value of None means "write no report"; a string is the raw report text.
+    ``codes`` and ``effects`` are keyed by ``label_of(argv)``.
     """
 
     codes: dict[str, int] = field(default_factory=dict)
-    skips: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    reports: dict[str, str | None] = field(default_factory=dict)
     effects: dict[str, Callable[[], object]] = field(default_factory=dict)
     calls: list[Command] = field(default_factory=list)
 
@@ -179,17 +162,7 @@ class FakeRunner:
         echo.write(line)
         if label in self.effects:
             self.effects[label]()
-        self._write_report(label, command.argv)
         return self.codes.get(label, 0)
-
-    def _write_report(self, label: str, argv: Sequence[str]) -> None:
-        folder = report_dir_of(argv)
-        if folder is None:
-            return
-        text = self.reports.get(label, junit_xml(skips=self.skips.get(label, ())))
-        if text is not None:
-            assert folder.is_dir(), f"the gate must create {folder} before the step runs"
-            (folder / "report.xml").write_text(text, encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- clock, judge, rig
@@ -257,17 +230,13 @@ class Rig:
     def tree(self, rev: str = "HEAD") -> str:
         return self.git("rev-parse", f"{rev}^{{tree}}")
 
-    def stamp(self, name: str, tree: str) -> Path:
-        """Write a valid stamp of check ``name`` for ``tree`` (key as the gate computes it now)."""
-        key = self.gate.key_for(name, tree)
-        return self.gate.store.write(Stamp(name, key, tree, FINISHED, 1.5, ()))
+    def stamp(self, tree: str) -> Path:
+        """Write a valid ``fast`` stamp for ``tree`` (key as the gate computes it now)."""
+        key = self.gate.scoped(tree)
+        return self.gate.store.write(Stamp(FAST.name, key, tree, FINISHED, 1.5, ()))
 
-    def stamp_all(self, names: Sequence[str], tree: str) -> None:
-        for name in names:
-            self.stamp(name, tree)
-
-    def stamped(self, name: str, tree: str) -> bool:
-        return self.gate.stamp_of(name, tree) is not None
+    def stamped(self, tree: str) -> bool:
+        return self.gate.stamp_of(tree) is not None
 
 
 def make_rig(tmp_path: Path, environ: Mapping[str, str] | None = None) -> Rig:
@@ -277,11 +246,7 @@ def make_rig(tmp_path: Path, environ: Mapping[str, str] | None = None) -> Rig:
     commit_file(root, "a.txt", "one\n", "chore: first commit")
     repo = Repo.discover(root, git_env())
     runner, out, clock, judge = FakeRunner(), io.StringIO(), Clock(), Judge()
-    # The push tests drive the engine through every tier: the light default has its own tests.
-    env = {
-        "SANKEY_GATE_FULL": "1",
-        **(environ if environ is not None else {"PATH": "/usr/bin:/bin"}),
-    }
+    env = environ if environ is not None else {"PATH": "/usr/bin:/bin"}
     gate = Gate(
         repo,
         runner,
@@ -296,14 +261,10 @@ def make_rig(tmp_path: Path, environ: Mapping[str, str] | None = None) -> Rig:
     return Rig(repo, gate, runner, out, clock, judge)
 
 
-def run_check(rig: Rig, name: str, target: Target | None = None) -> int:
-    """Execute one check on HEAD's tree (or ``target``); the code ``CheckRun.execute`` returns."""
-    return CheckRun(rig.gate, CHECKS[name], target or head_target(rig.gate)).execute()
+def run_fast_check(rig: Rig, target: Target | None = None) -> int:
+    """Execute ``fast`` on HEAD's tree (or ``target``); the code ``CheckRun.execute`` returns."""
+    return CheckRun(rig.gate, target or head_target(rig.gate)).execute()
 
 
-def log_of(rig: Rig, name: str) -> Path:
-    return rig.gate.log_dir / f"{name}.log"
-
-
-def all_check_names() -> tuple[str, ...]:
-    return tuple(CHECKS)
+def log_of(rig: Rig) -> Path:
+    return rig.gate.log_dir / f"{FAST.name}.log"

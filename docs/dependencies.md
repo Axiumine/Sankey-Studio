@@ -27,9 +27,9 @@ Contents
 | Where do packages come from | PyPI, through uv. Every package in `uv.lock` has the PyPI registry as its source, except the project itself. |
 | What fixes the versions | In the maintainer's environment, `uv.lock`: exact versions with sha256 hashes. `pyproject.toml` holds lower bounds only, and an install of the published package resolves from those. |
 | Who may add or bump one | A contributor does not add or bump one in a pull request without agreeing it in an issue first ([CONTRIBUTING.md](../CONTRIBUTING.md#rules-for-code)); AI assistants are told to ask first. No test or script checks this. |
-| What scans them | Trivy scans the runtime packages of `uv.lock` in the push gate of `main` and tags, on the maintainer's machine, and in GitHub Actions on every push to `main` and every pull request (`ci-security.yml`) and weekly (`trivy-weekly.yml`). Qodana is configured for dependency checks but excludes `uv.lock`. GitHub Dependabot alerts and security updates are switched on, and since 2026-10-17 GitHub's dependency graph lists the 76 locked packages (runtime and development), with no open alert (see below). |
+| What scans them | Trivy scans the runtime packages of `uv.lock` in GitHub Actions on every push to `main` and every pull request (`ci-security.yml`) and weekly (`trivy-weekly.yml`). Qodana is configured for dependency checks but excludes `uv.lock`. GitHub Dependabot alerts and security updates are switched on, and since 2026-10-17 GitHub's dependency graph lists the 76 locked packages (runtime and development), with no open alert (see below). |
 | What blocks a push | On a machine with the hooks enabled, a push of `main` or a tag is refused for a Trivy finding of severity HIGH or CRITICAL (a vulnerability that has a fix, a secret, a misconfiguration). Trivy does not check the licences of the packages in `uv.lock`. |
-| Is there CI | Hosted workflows run on every push to `main` and every pull request, but nothing requires them to pass: lint, strict types, the code caps and the unit tests with the coverage gate (`ci.yml`), the memory budgets (`ci.yml`), the browser and real-MongoDB end-to-end suites (`ci-e2e.yml`) and Semgrep and Trivy (`ci-security.yml`). Mutation testing runs hosted only when started by hand (`mutation.yml`). Other workflows publish a tagged release, run Trivy weekly, run CodeQL, run the OpenSSF Scorecard and fuzz the parsers. Qodana, the replica-set suite and the gate itself run only in the git hooks, which are client-side. |
+| Is there CI | Hosted workflows run on every push to `main` and every pull request, but nothing requires them to pass: lint, strict types, the code caps and the unit tests with the coverage gate (`ci.yml`), the memory budgets (`ci.yml`), the browser and real-MongoDB end-to-end suites (`ci-e2e.yml`) and Semgrep and Trivy (`ci-security.yml`). Mutation testing runs hosted only when started by hand (`mutation.yml`). Other workflows publish a tagged release, run Trivy weekly, run CodeQL, run the OpenSSF Scorecard and fuzz the parsers. Qodana runs only in `release.yml`, on a release tag. The git hooks run only lint, types, code caps and the commit-message check. |
 
 ## What counts as a dependency
 
@@ -146,7 +146,7 @@ These are the rules the repository states.
   semgrep/semgrep:<version>`, the `Digest:` line), and the MongoDB service
   container of `ci-e2e.yml`, `mongo:8` pinned by digest (resolved on 2026-10-18, refreshed by hand), so
   the hosted job and `docker-compose.yml` can run different 8.x builds. A tag changes by editing the file. Nothing
-  in the repository watches these images, and the gate stamps do not record which image ran
+  in the repository watches these images, and no record says which image ran
   ([ADR-37](decisions.md#adr-37-git-hooks-are-the-one-place-the-checks-run)). Trivy fetches its
   vulnerability database, and Semgrep its registry rule packs (unless `SEMGREP_OFFLINE=1`), when
   they run. The `bootstrap` of `qodana.yaml` installs uv with `pip` without a version and then runs
@@ -156,10 +156,9 @@ These are the rules the repository states.
 
 | Tool | Where it runs | When | Looks at | Effect |
 |---|---|---|---|---|
-| Trivy | the maintainer's machine, in Docker | the `security` check, on a push of `main` or a tag | the runtime packages of `uv.lock`, secrets, misconfigurations | refuses the push |
 | Trivy, on push and pull request | GitHub Actions (`ci-security.yml`), same script and config | every push to `main` and every pull request to `main` | the same | a failed job that nothing requires; the SARIF file is kept as an artifact |
 | Trivy, weekly | GitHub Actions (`trivy-weekly.yml`), same script and config | every Monday 05:23 UTC and on demand | the same | a failed run, e-mailed to the person who last changed the schedule |
-| Qodana | the maintainer's machine, in Docker; results go to Qodana Cloud | the `qodana` check, on a push of `main` or a tag | configured for a dependency licence audit and vulnerable libraries; `uv.lock` is excluded, so what it reads is unverified | a failed check refuses the push |
+| Qodana | `release.yml`, in Docker (by hand: `make qodana`); results go to Qodana Cloud | the `qodana` job, on a release tag | configured for a dependency licence audit and vulnerable libraries; `uv.lock` is excluded, so what it reads is unverified | a failed job stops the upload of the release |
 | Dependabot alerts | GitHub | continuously | what GitHub's dependency graph lists: since 2026-10-17 the 76 locked packages, runtime and development | an alert on GitHub (none open on 2026-10-17) |
 | Dependabot security updates | GitHub | when an alert has a fixed version | the same | a pull request proposing the bump |
 
@@ -185,26 +184,18 @@ over the repository root with `trivy.yaml`. The configuration says:
   `reports/trivy.sarif` in a run that does not fail.
 * **Skipped:** `.git`, `.venv` (so the installed environment is not scanned, only the lock), the
   editor, tool, cache and generated-output directories, and the local `.env` file.
-* **Offline mode:** `TRIVY_OFFLINE=1` reuses the cached database. The hooks refuse to run
-  `security` while any `*_OFFLINE` variable is set ([quality.md](quality.md#scanners)).
+* **Offline mode:** `TRIVY_OFFLINE=1` reuses the cached database, which weakens the scan
+  ([quality.md](quality.md#scanners)).
 
-When it runs: the `ci-security.yml` workflow runs it on every pull request and push to `main`. The
-hook runs it only for a full push (`SANKEY_GATE_FULL=1`) whose remote ref is `refs/heads/main` or a
-tag. The stamp of a passed `security` check carries the UTC date, so it expires
-at the end of that day: the Trivy database changes daily
-([quality.md](quality.md#stamps)). The hooks are client-side only (`--no-verify` skips them) and the
-hosted Trivy job (`ci-security.yml`) is only a report that nothing requires, so the hook is a gate that
-stops mistakes and not a security boundary
-([ADR-37](decisions.md#adr-37-git-hooks-are-the-one-place-the-checks-run)). In the hooks Trivy is not
-scheduled: it runs at those pushes, or when someone runs `make trivy` (or `make gate-main`). The hosted job
-runs it at every push to `main` and every pull request, and the weekly job below covers the time between
-pushes.
+When it runs: the `ci-security.yml` workflow runs it on every pull request and push to `main`, and the
+weekly job below covers the time between pushes. No git hook runs it; `make trivy` runs it by hand. The
+hosted job is a report that nothing requires, so it is not a security boundary.
 
 ### Weekly Trivy job
 
 `.github/workflows/trivy-weekly.yml` runs `scripts/trivy.sh` on a self-hosted runner every Monday (05:23 UTC)
 and on demand (`workflow_dispatch`): the same `trivy.yaml`, the same pinned image and the same
-`.trivyignore` as the push gate, so it has the same limits (HIGH and CRITICAL findings that have a fix,
+`.trivyignore` as `ci-security.yml`, so it has the same limits (HIGH and CRITICAL findings that have a fix,
 the runtime packages only, no licence detection for uv). It scans `main` and needs no secret: the top-level
 `permissions` is `{}` and the job has `contents: read`. A finding fails the run; GitHub then e-mails
 the person who last changed the schedule, and the run shows as failed on the Actions tab. It does not
@@ -282,13 +273,12 @@ a bump; the steps below put the existing rules in order.
    lower bound in `pyproject.toml` is edited by hand. The repository has no wrapper script or
    `make` target for this and states no rule on when to raise a lower bound.
 3. Commit `pyproject.toml` and `uv.lock` together, with the scope `deps` from the
-   [commit policy](quality.md#commit-policy). A stale lock fails the gate.
+   [commit policy](quality.md#commit-policy). A stale lock fails the hooks and CI.
 4. Update [CHANGELOG.md](../CHANGELOG.md) and the page in `docs/` that describes any behaviour that
    changed ([CONTRIBUTING.md](../CONTRIBUTING.md#making-a-change)).
-5. The change goes through the hooks like any other. The new lock changes the tree, so every check
-   runs again at the next push, including the unit suite under `filterwarnings = error`; that suite
-   and the end-to-end tests are what tests whether the new version works. On a push of `main` or a
-   tag Trivy scans the new lock.
+5. The change goes through the hooks and the workflows like any other. The unit suite under
+   `filterwarnings = error` and the end-to-end tests of CI are what tests whether the new version
+   works, and `ci-security.yml` scans the new lock.
 
 **A Dependabot pull request.** [GOVERNANCE.md](../GOVERNANCE.md#changes-and-review) describes the
 review of changes from contributors; it does not mention automated pull requests, and the
@@ -296,16 +286,15 @@ repository has no procedure written for Dependabot pull requests. A Dependabot p
 the same workflows as any other (tests, end-to-end, Semgrep, Trivy, CodeQL, mutation), on the CI
 runners outside the maintainer's LAN.
 
-**When Trivy refuses a push.** A finding of severity HIGH or CRITICAL (for example a
-vulnerability with a fix) fails `security`, and the push of `main` or the tag is refused. The fix
-is to bump the package. Only a finding that has been triaged as not exploitable goes into
-`.trivyignore`, with its reason and expiry.
+**When Trivy reports a finding.** A finding of severity HIGH or CRITICAL (for example a
+vulnerability with a fix) fails the `trivy` job. The fix is to bump the package. Only a finding that
+has been triaged as not exploitable goes into `.trivyignore`, with its reason and expiry.
 [CONTRIBUTING.md](../CONTRIBUTING.md#commits-and-the-git-hooks) asks that a hook is never bypassed
 with `--no-verify`; nothing enforces that ([quality.md](quality.md#limits-and-rollback)).
 
 ## When a dependency is vulnerable
 
-* **How it is found:** by Trivy on a push of `main` or a tag (HIGH and CRITICAL, with a fix, in the
+* **How it is found:** by Trivy in CI (HIGH and CRITICAL, with a fix, in the
   runtime packages), by a Dependabot alert on GitHub where its dependency graph covers the package,
   or by a private report ([SECURITY.md](../SECURITY.md#reporting-a-vulnerability)).
 * **Does it affect Sankey Studio?** [SECURITY.md](../SECURITY.md#scope) puts out of scope
@@ -317,13 +306,13 @@ with `--no-verify`; nothing enforces that ([quality.md](quality.md#limits-and-ro
   higher severity within 60 days of the report, a critical one as soon as possible. They are targets
   for the maintainer, and a missed date will be explained in the advisory thread. These dates are
   written for reports. They do not say when the clock starts for a Dependabot alert or a Trivy
-  finding, and the Trivy gate itself acts on HIGH and CRITICAL only.
+  finding, and the Trivy scan itself acts on HIGH and CRITICAL only.
 * **The fix** is a bump (see above). While the project is 0.x only the latest release is
   supported, and SECURITY.md says a fix lands on `main` and ships as a new patch release
   ([SECURITY.md](../SECURITY.md#supported-versions), [release.md](release.md)). For a confirmed
   vulnerability SECURITY.md says the fix is published with a GitHub security advisory and a line in
   [CHANGELOG.md](../CHANGELOG.md).
-* **No fix upstream.** Trivy does not report a vulnerability that has no fixed version, so the gate
+* **No fix upstream.** Trivy does not report a vulnerability that has no fixed version, so the scan
   stays quiet about it. Removing or replacing the package (below) is the other way out.
 
 ## Adding, removing and replacing one
@@ -406,20 +395,22 @@ requests and on demand, and `mutation.yml` runs only on demand. The local action
   user's install would, and not from `uv.lock`. So the repository does not claim that a rebuild
   gives byte-identical files. What it does give is a signed link between the published files and
   this repository and workflow ([release.md](release.md#verifying-a-release)).
-* **The release workflow runs no tests and scans nothing.** The checks, Trivy included, run in the
-  maintainer's git hooks when the tag is pushed, and those are client-side. The tests run in the hooks (all suites) and in the hosted `ci.yml`, `ci-e2e.yml` and `ci-security.yml` (all except Qodana and the replica-set suite).
+* **The release workflow scans with Qodana only.** Its `qodana` job runs `make cov` and Qodana before
+  the upload; it runs no Trivy or Semgrep scan and no end-to-end suite. Those run in the hosted
+  `ci.yml`, `ci-e2e.yml` and `ci-security.yml`.
 
 ## Limits
 
 Collected in one place, so nothing here is read as a stronger promise than it is:
 
-* The gates are git hooks. They are client-side, skipped by `--no-verify` or a clone without
-  `make hooks`, and the hosted workflows (unit, browser, memory and MongoDB suites, Semgrep, Trivy) report but nothing requires
-  them to pass: there is no required check or review on `main` (a ruleset blocks only deleting it and force-pushing to it).
-* In the hooks Trivy runs only on a push of `main` or a tag; the hosted job runs it at every push to `main`
-  and pull request, and the weekly job (which GitHub stops after 60
-  days without repository activity) adds a scan between pushes; all three report HIGH and CRITICAL findings that have a
-  fix, and only the hooks can refuse a push. By default it leaves out the packages that only the `dev` group needs.
+* Nothing requires any check. The git hooks are client-side (skipped by `--no-verify` or a clone without
+  `make hooks`) and run no scanner; the hosted workflows (unit, browser, memory and MongoDB suites,
+  Semgrep, Trivy) report but nothing requires them to pass: there is no required check or review on
+  `main` (a ruleset blocks only deleting it and force-pushing to it).
+* Trivy runs in the hosted job at every push to `main` and pull request, and in the weekly job (which
+  GitHub stops after 60 days without repository activity); both report HIGH and CRITICAL findings that
+  have a fix, and neither refuses a push. By default it leaves out the packages that only the `dev` group
+  needs.
 * The repository does not show a working licence check of the Python packages in `uv.lock`: Trivy
   cannot detect them for uv, and `uv.lock` is excluded from the Qodana analysis. The licence lists
   state intent.

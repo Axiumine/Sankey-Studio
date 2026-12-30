@@ -1,4 +1,4 @@
-# Scanners on the maintainer's self-hosted runners (ADR-49) through the scripts of the git hooks (`make semgrep-test semgrep trivy`, Docker
+# Scanners on the maintainer's self-hosted runners (ADR-49) through the scripts of the Makefile (`make semgrep-test semgrep trivy`, Docker
 # images pinned in the scripts): the project's Semgrep rules and registry packs on src and scripts,
 # and Trivy on uv.lock, secrets and misconfigurations. Findings fail the job and are kept as SARIF
 # artifacts; they are not sent to code scanning (CodeQL does that) and nothing requires the jobs.

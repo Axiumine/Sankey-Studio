@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 import pytest
 from scripts import githook_flows as flows
 from scripts.githook_git import Repo
-from scripts.githook_plan import UnknownNameError
 from scripts.githook_stamps import GateLock
 
 from tests.githook_support import Case, Rig, case_id, make_rig
@@ -121,12 +120,12 @@ def test_a_commit_hook_runs_fast_on_the_index_tree_and_stamps_it(rig: Rig, hook:
     tree = rig.repo.index_tree()
     assert flows.commit_hook(rig.gate, hook) == 0
     assert rig.runner.labels == FAST
-    assert rig.stamped("fast", tree)
-    assert not rig.stamped("fast", rig.tree())
+    assert rig.stamped(tree)
+    assert not rig.stamped(rig.tree())
 
 
 def test_a_commit_of_an_already_stamped_tree_runs_nothing(rig: Rig) -> None:
-    rig.stamp("fast", rig.repo.index_tree())
+    rig.stamp(rig.repo.index_tree())
     assert flows.commit_hook(rig.gate, "pre-commit") == 0
     assert rig.runner.calls == []
     assert rig.text == "gate: fast: stamp found (took 1.5s, finished 2026-10-15T12:00:00Z)\n"
@@ -136,7 +135,7 @@ def test_a_failing_check_refuses_the_commit(rig: Rig) -> None:
     rig.runner.codes["lint"] = 1
     assert flows.commit_hook(rig.gate, "pre-commit") == 1
     assert rig.text.splitlines()[-1] == "gate: commit refused: fast failed (exit 1)"
-    assert not rig.stamped("fast", rig.tree())
+    assert not rig.stamped(rig.tree())
 
 
 @pytest.mark.parametrize("failing", FAST)
@@ -150,7 +149,7 @@ def test_a_partial_staging_is_tested_and_passes_but_is_not_stamped(rig: Rig) -> 
     write(rig, "a.txt", "changed but not staged\n")
     assert flows.commit_hook(rig.gate, "pre-commit") == 0
     assert rig.runner.labels == FAST
-    assert not rig.stamped("fast", rig.tree())
+    assert not rig.stamped(rig.tree())
     assert rig.text.splitlines()[-1] == (
         "gate: fast: ok in 14.0s (not stamped: the working tree differs from the index)"
     )
@@ -180,8 +179,8 @@ def test_the_commit_hook_uses_the_index_the_hook_was_given(rig: Rig, tmp_path: P
     staged = hook_repo.index_tree()
     assert staged != rig.tree()
     assert flows.commit_hook(rig.gate, "pre-commit") == 0
-    assert rig.stamped("fast", staged)
-    assert not rig.stamped("fast", rig.tree())
+    assert rig.stamped(staged)
+    assert not rig.stamped(rig.tree())
 
 
 # --------------------------------------------------------------------------- dry run
@@ -205,7 +204,7 @@ def test_a_dry_run_commit_prints_the_plan_runs_nothing_and_does_not_pass(rig: Ri
 
 def test_a_dry_run_passes_only_when_nothing_would_run(rig: Rig) -> None:
     dry(rig)
-    rig.stamp("fast", rig.tree())
+    rig.stamp(rig.tree())
     assert flows.commit_hook(rig.gate, "pre-merge-commit") == 0
     assert rig.text == (
         f"plan: pre-merge-commit tree={tree12(rig)}\n"
@@ -214,19 +213,19 @@ def test_a_dry_run_passes_only_when_nothing_would_run(rig: Rig) -> None:
 
 
 def test_the_dry_run_exit_is_one_with_pending_work_and_zero_without(rig: Rig) -> None:
-    assert flows.dry_run_exit(rig.gate, []) == 0
+    assert flows.dry_run_exit(rig.gate, 0) == 0
     assert rig.text == ""
-    assert flows.dry_run_exit(rig.gate, ["cov", "e2e"]) == 1
+    assert flows.dry_run_exit(rig.gate, 2) == 1
     assert rig.text == "gate: dry run: 2 check(s) would run, nothing was run\n"
 
 
 def test_a_dry_run_of_run_reports_what_would_not_be_stamped(rig: Rig) -> None:
     dry(rig)
     write(rig, "u.txt")
-    assert flows.run_names(rig.gate, ["cov"], force=False) == 1
+    assert flows.run_fast(rig.gate, force=False) == 1
     assert rig.text.splitlines()[:3] == [
-        f"plan: run cov tree={tree12(rig)}",
-        "plan:   cov RUN",
+        f"plan: run tree={tree12(rig)}",
+        "plan:   fast RUN",
         "plan: a run now would not be stamped: the working tree is not clean",
     ]
 
@@ -234,89 +233,49 @@ def test_a_dry_run_of_run_reports_what_would_not_be_stamped(rig: Rig) -> None:
 # --------------------------------------------------------------------------- run
 
 
-def test_run_runs_the_named_checks_on_head_in_run_order(rig: Rig) -> None:
-    assert flows.run_names(rig.gate, ["e2e", "cov"], force=False) == 0
-    assert rig.runner.labels == ["cov", "e2e"]
-    assert rig.stamped("cov", rig.tree())
-    assert rig.stamped("e2e", rig.tree())
-
-
-def test_run_accepts_tier_names(rig: Rig) -> None:
-    assert flows.run_names(rig.gate, ["push"], force=False) == 0
-    assert rig.runner.labels == [*FAST, "cov", "memray", "e2e"]
-
-
-def test_run_commit_is_the_fast_check(rig: Rig) -> None:
-    assert flows.run_names(rig.gate, ["commit"], force=False) == 0
+def test_run_runs_fast_on_head_and_stamps_it(rig: Rig) -> None:
+    assert flows.run_fast(rig.gate, force=False) == 0
     assert rig.runner.labels == FAST
+    assert rig.stamped(rig.tree())
 
 
 def test_run_skips_what_is_stamped_unless_forced(rig: Rig) -> None:
-    rig.stamp("cov", rig.tree())
-    assert flows.run_names(rig.gate, ["cov"], force=False) == 0
+    rig.stamp(rig.tree())
+    assert flows.run_fast(rig.gate, force=False) == 0
     assert rig.runner.calls == []
-    assert flows.run_names(rig.gate, ["cov"], force=True) == 0
-    assert rig.runner.labels == ["cov"]
+    assert flows.run_fast(rig.gate, force=True) == 0
+    assert rig.runner.labels == FAST
 
 
-def test_run_returns_one_for_any_failing_check_whatever_its_code(rig: Rig) -> None:
-    rig.runner.codes["cov"] = 7
-    assert flows.run_names(rig.gate, ["cov", "memray"], force=False) == 1
-    assert rig.runner.labels == ["cov"]
+def test_run_returns_one_for_a_failing_check_whatever_its_code(rig: Rig) -> None:
+    rig.runner.codes["lint"] = 7
+    assert flows.run_fast(rig.gate, force=False) == 1
+    assert rig.runner.labels == ["lint"]
 
 
 def test_run_on_a_dirty_tree_passes_without_writing_a_stamp(rig: Rig) -> None:
     write(rig, "u.txt")
-    assert flows.run_names(rig.gate, ["cov"], force=False) == 0
-    assert not rig.stamped("cov", rig.tree())
+    assert flows.run_fast(rig.gate, force=False) == 0
+    assert not rig.stamped(rig.tree())
     assert "(not stamped: the working tree is not clean)" in rig.text
-
-
-def test_run_with_an_unknown_name_raises_the_name_error(rig: Rig) -> None:
-    with pytest.raises(UnknownNameError, match="unknown check or tier 'nope'"):
-        flows.run_names(rig.gate, ["fast", "nope"], force=False)
-    assert rig.runner.calls == []
 
 
 # --------------------------------------------------------------------------- plan
 
 
-def test_plan_names_prints_one_line_per_check_and_runs_nothing(rig: Rig) -> None:
-    rig.stamp("fast", rig.tree())
-    assert flows.plan_names(rig.gate, ["push"]) == 0
+@pytest.mark.parametrize("stamped", [False, True], ids=["to run", "stamped"])
+def test_plan_run_prints_the_state_of_fast_and_runs_nothing(rig: Rig, stamped: bool) -> None:
+    if stamped:
+        rig.stamp(rig.tree())
+    state = "STAMPED (took 1.5s, finished 2026-10-15T12:00:00Z)" if stamped else "RUN"
+    assert flows.plan_run(rig.gate) == 0
     assert rig.runner.calls == []
-    assert rig.text == (
-        f"plan: run push tree={tree12(rig)}\n"
-        "plan:   fast STAMPED (took 1.5s, finished 2026-10-15T12:00:00Z)\n"
-        "plan:   cov RUN\n"
-        "plan:   memray RUN\n"
-        "plan:   e2e RUN\n"
-    )
-
-
-def test_plan_exits_zero_even_when_work_is_pending(rig: Rig) -> None:
-    assert flows.plan_names(rig.gate, ["release"]) == 0
-    assert flows.plan_commit(rig.gate, "pre-commit") == 0
-
-
-def test_plan_says_when_an_offline_switch_would_refuse_the_run(rig: Rig) -> None:
-    rig.gate.environ = {"TRIVY_OFFLINE": "1"}
-    flows.plan_names(rig.gate, ["main"])
-    assert (
-        "plan: would refuse: gate: refusing to run security: TRIVY_OFFLINE is set; "
-        "offline switches weaken the scans, unset it"
-    ) in rig.text.splitlines()
-
-
-def test_plan_does_not_mention_offline_for_a_plan_without_scans(rig: Rig) -> None:
-    rig.gate.environ = {"TRIVY_OFFLINE": "1"}
-    flows.plan_names(rig.gate, ["push"])
-    assert "would refuse" not in rig.text
+    assert rig.text == f"plan: run tree={tree12(rig)}\nplan:   fast {state}\n"
 
 
 def test_plan_warns_that_a_run_on_a_dirty_tree_would_not_be_stamped(rig: Rig) -> None:
     write(rig, "u.txt")
-    flows.plan_names(rig.gate, ["fast"])
+    flows.plan_run(rig.gate)
     assert rig.text.splitlines()[-1] == (
         "plan: a run now would not be stamped: the working tree is not clean"
     )
@@ -324,25 +283,23 @@ def test_plan_warns_that_a_run_on_a_dirty_tree_would_not_be_stamped(rig: Rig) ->
 
 def test_plan_stays_quiet_about_stamping_when_everything_is_stamped(rig: Rig) -> None:
     write(rig, "u.txt")
-    rig.stamp("fast", rig.tree())
-    flows.plan_names(rig.gate, ["fast"])
+    rig.stamp(rig.tree())
+    flows.plan_run(rig.gate)
     assert "would not be stamped" not in rig.text
 
 
 def test_plan_commit_describes_the_index_tree(rig: Rig) -> None:
     write(rig, "b.txt")
     rig.git("add", "b.txt")
-    flows.plan_commit(rig.gate, "pre-merge-commit")
+    assert flows.plan_commit(rig.gate, "pre-merge-commit") == 0
     index12 = rig.repo.index_tree()[:12]
     assert rig.text == f"plan: pre-merge-commit tree={index12}\nplan:   fast RUN\n"
 
 
-def test_print_plan_returns_the_checks_that_would_run(rig: Rig) -> None:
-    rig.stamp("cov", rig.tree())
-    target = flows.head_target(rig.gate)
-    assert flows.print_plan(rig.gate, "h", ["fast", "cov", "e2e"], target) == ["fast", "e2e"]
-    forced = flows.head_target(rig.gate, force=True)
-    assert flows.print_plan(rig.gate, "h", ["fast", "cov"], forced) == ["fast", "cov"]
+def test_print_plan_says_whether_fast_would_run(rig: Rig) -> None:
+    rig.stamp(rig.tree())
+    assert flows.print_plan(rig.gate, "h", flows.head_target(rig.gate)) is False
+    assert flows.print_plan(rig.gate, "h", flows.head_target(rig.gate, force=True)) is True
 
 
 # --------------------------------------------------------------------------- hooks-check

@@ -23,7 +23,7 @@ TREE = "0123456789abcdef0123456789abcdef01234567"
 def sample(check: str = "cov", key: str = TREE) -> stamps.Stamp:
     steps = (
         stamps.StepTiming(("make", "cov"), 0, 12.3456),
-        stamps.StepTiming(("make", "qodana"), 0, 0.0004),
+        stamps.StepTiming(("make", "e2e"), 0, 0.0004),
     )
     return stamps.Stamp(check, key, TREE, "2026-10-15T12:00:00Z", 12.3463, steps)
 
@@ -44,7 +44,7 @@ def test_a_stamp_is_pretty_json_with_a_trailing_newline_and_rounded_durations() 
         "duration_s": 12.346,
         "steps": [
             {"argv": ["make", "cov"], "exit": 0, "duration_s": 12.346},
-            {"argv": ["make", "qodana"], "exit": 0, "duration_s": 0.0},
+            {"argv": ["make", "e2e"], "exit": 0, "duration_s": 0.0},
         ],
     }
 
@@ -56,7 +56,7 @@ def test_a_stamp_survives_a_round_trip_through_json() -> None:
     again = stamps.Stamp.from_json(full.to_json())
     assert again.steps == (
         stamps.StepTiming(("make", "cov"), 0, 12.346),
-        stamps.StepTiming(("make", "qodana"), 0, 0.0),
+        stamps.StepTiming(("make", "e2e"), 0, 0.0),
     )
     assert (again.check, again.key, again.tree) == ("cov", TREE, TREE)
 

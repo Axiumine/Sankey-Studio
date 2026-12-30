@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
-"""A run vouches for one tree: every check must start on the state that was verified for it."""
+"""A run vouches for one tree: the check must start on the state that was verified for it."""
 
 from __future__ import annotations
 
@@ -9,15 +9,16 @@ from typing import TYPE_CHECKING
 import pytest
 from scripts import githook_messages as msg
 from scripts import githook_push as push
-from scripts.githook_exec import CheckRun
-from scripts.githook_flows import head_target, run_names
+from scripts.githook_flows import head_target
 from scripts.githook_git import Snapshot
 
-from tests.githook_support import Rig, commit_file, make_rig, push_line, run_check
+from tests.githook_support import Rig, commit_file, make_rig, push_line, run_fast_check
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
+
+    from scripts.githook_exec import Gate
 
 
 @pytest.fixture
@@ -27,21 +28,6 @@ def rig(tmp_path: Path) -> Rig:
 
 def moved_line(check: str) -> str:
     return msg.MOVED.format(check=check)
-
-
-def after_first_check(monkeypatch: pytest.MonkeyPatch, action: Callable[[], object]) -> None:
-    """Run ``action`` once, in the gap right after the first check of a run has finished."""
-    real = CheckRun.execute
-    done: list[bool] = []
-
-    def execute(self: CheckRun) -> int:
-        code = real(self)
-        if not done:
-            done.append(True)
-            action()
-        return code
-
-    monkeypatch.setattr(CheckRun, "execute", execute)
 
 
 def save_a_file(rig: Rig) -> None:
@@ -67,7 +53,7 @@ SWITCH = pytest.param(switch_to_main, id="a branch switch")
 def test_a_check_does_not_start_when_the_state_is_not_the_verified_one(rig: Rig) -> None:
     target = head_target(rig.gate)
     save_a_file(rig)
-    assert run_check(rig, "fast", target) == 1
+    assert run_fast_check(rig, target) == 1
     assert rig.text == moved_line("fast") + "\n"
     assert rig.runner.calls == []
     assert not rig.gate.store.base.exists()
@@ -75,8 +61,8 @@ def test_a_check_does_not_start_when_the_state_is_not_the_verified_one(rig: Rig)
 
 def test_a_check_starts_when_the_state_is_still_the_verified_one(rig: Rig) -> None:
     target = head_target(rig.gate)
-    assert run_check(rig, "fast", target) == 0
-    assert rig.stamped("fast", target.tree)
+    assert run_fast_check(rig, target) == 0
+    assert rig.stamped(target.tree)
     assert moved_line("fast") not in rig.text
 
 
@@ -93,23 +79,6 @@ def test_the_head_target_of_a_dirty_tree_has_no_baseline_and_is_not_stamped(rig:
     assert target.stampable is False
 
 
-# --------------------------------------------------------------------------- run
-
-
-@pytest.mark.parametrize("move", [FILE, COMMIT])
-def test_a_run_stops_when_the_tree_moves_between_two_checks(
-    rig: Rig, monkeypatch: pytest.MonkeyPatch, move: Callable[[Rig], None]
-) -> None:
-    tree = rig.tree()
-    after_first_check(monkeypatch, lambda: move(rig))
-    assert run_names(rig.gate, ["push"], force=False) == 1
-    assert rig.runner.labels == ["lint", "typecheck", "caps"]
-    assert rig.stamped("fast", tree)
-    assert not rig.stamped("cov", tree)
-    assert not rig.stamped("cov", rig.tree())
-    assert moved_line("cov") in rig.text.splitlines()
-
-
 # --------------------------------------------------------------------------- pre-push
 
 
@@ -120,23 +89,29 @@ def feature_push(rig: Rig) -> str:
 
 
 @pytest.mark.parametrize("move", [FILE, COMMIT, SWITCH])
-def test_a_push_stops_when_the_tree_moves_between_two_jobs(
+def test_a_push_stops_when_the_tree_moves_before_the_run_starts(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, move: Callable[[Rig], None]
 ) -> None:
     text = feature_push(rig)
     pushed = rig.tree()
-    after_first_check(monkeypatch, lambda: move(rig))
+    real = push.worktree_refusal
+
+    def move_after_the_checkout_test(gate: Gate, jobs: Sequence[push.Planned]) -> str | None:
+        refusal = real(gate, jobs)
+        move(rig)
+        return refusal
+
+    monkeypatch.setattr(push, "worktree_refusal", move_after_the_checkout_test)
     assert push.pre_push(rig.gate, "origin", text) == 1
-    assert rig.runner.labels == ["lint", "typecheck", "caps"]
+    assert rig.runner.calls == []
     lines = rig.text.splitlines()
-    assert moved_line("cov") in lines
+    assert moved_line("fast") in lines
     assert (
-        lines[-1] == "gate: push refused: cov failed (exit 1); checks that passed keep their stamps"
+        lines[-1]
+        == "gate: push refused: fast failed (exit 1); checks that passed keep their stamps"
     )
-    assert rig.stamped("fast", pushed)
-    for name in ("cov", "memray", "e2e"):
-        assert not rig.stamped(name, pushed)
-        assert not rig.stamped(name, rig.tree())
+    assert not rig.stamped(pushed)
+    assert not rig.stamped(rig.tree())
 
 
 class Phantom:

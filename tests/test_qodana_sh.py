@@ -44,7 +44,6 @@ class Scenario:
     configured: int = 3
     fetch: int = 0
     dotenv: str = ""
-    args: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -78,7 +77,7 @@ def run_script(project: Path, scenario: Scenario) -> Outcome:
         "INFISICAL_CLIENT_SECRET": "set-in-the-environment",
     }
     done = subprocess.run(  # noqa: S603 - fixed argv, a copy of the script in a temp folder
-        ["bash", str(project / "scripts" / "qodana.sh"), *scenario.args],  # noqa: S607 - bash from the PATH
+        ["bash", str(project / "scripts" / "qodana.sh")],  # noqa: S607 - bash from the PATH
         capture_output=True,
         text=True,
         check=False,
@@ -130,14 +129,3 @@ def test_no_token_anywhere_says_where_to_put_it(tmp_path: Path) -> None:
     assert outcome.code == 2
     assert "put it in Infisical (INFISICAL_* settings) or in .env" in outcome.stderr
     assert outcome.handed == {}
-
-
-def test_check_reads_the_token_but_starts_nothing(tmp_path: Path) -> None:
-    outcome = run_script(tmp_path, Scenario(configured=0, args=("--check",)))
-    assert outcome.code == 0
-    assert outcome.handed == {}
-
-
-def test_check_fails_when_the_token_cannot_be_read(tmp_path: Path) -> None:
-    outcome = run_script(tmp_path, Scenario(configured=0, fetch=1, args=("--check",)))
-    assert outcome.code == 2

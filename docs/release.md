@@ -4,7 +4,8 @@ A release is a version tag (`vX.Y.Z`) on `main`. Pushing the tag starts the rele
 `.github/workflows/release.yml`, which builds the package and uploads it to TestPyPI
 and then to PyPI with trusted publishing (OIDC): there is no PyPI token in the repository or in the
 GitHub settings ([ADR-39](decisions.md#adr-39-releases-are-published-to-pypi-from-a-tag)). The
-workflow runs no tests: the git hooks ran them before the tag was pushed.
+workflow runs no test suite of its own apart from the `qodana` job: the hosted workflows ran them on the
+commit that is tagged.
 
 The `build` job runs on a self-hosted runner. The two upload jobs run on GitHub's `ubuntu-24.04`,
 because `pypa/gh-action-pypi-publish` supports only GitHub's runners
@@ -36,7 +37,7 @@ Package name: `sankey-studio` (<https://pypi.org/project/sankey-studio/>).
    `pyproject.toml` and move the `[Unreleased]` entries of [CHANGELOG.md](../CHANGELOG.md) under
    `## [X.Y.Z] - YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it.
 2. Commit (`chore(release): X.Y.Z`) and get it onto `main`: the workflows of its pull request run
-   the gates (`make gate-release` also runs them by hand, it needs your replica set).
+   the gates.
 3. Tag the same commit and push the tag. A signed tag is preferred:
    `git tag -s vX.Y.Z -m "Sankey Studio X.Y.Z"` then `git push origin vX.Y.Z`.
 4. Watch the run in the Actions tab. `qodana` reads its token from Infisical ([Qodana and Infisical](#qodana-and-infisical)), and
