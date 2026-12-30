@@ -141,9 +141,9 @@ def main_tree_dotenv(root: Path) -> Path | None:
 def _dotenv_files(root: Path) -> Iterator[Path]:
     """The ``.env`` files to look in, git is asked only if the first is not enough."""
     yield root / ".env"
-    main = main_tree_dotenv(root)
-    if main is not None:
-        yield main
+    main_env = main_tree_dotenv(root)
+    if main_env is not None:
+        yield main_env
 
 
 def read_settings(environ: Mapping[str, str], root: Path) -> dict[str, str]:
@@ -204,6 +204,7 @@ def require_encrypted(url: str) -> None:
 
 def _fetch(connection: Connection) -> str | None:
     """Ask the SDK; the token, or ``None`` when the folder holds none with a value."""
+    # noinspection PyUnresolvedReferences
     from infisical_sdk import BaseSecret, InfisicalSDKClient  # noqa: PLC0415 - only in the infisical group
 
     client = InfisicalSDKClient(host=connection.url, cache_ttl=None)
