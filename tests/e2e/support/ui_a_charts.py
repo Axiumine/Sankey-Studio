@@ -44,6 +44,18 @@ HEX: Final = re.compile(r"^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$")
 HOVER_WAIT_MS: Final = 400
 HOVER_POINTS: Final = ((0.5, 0.5), (0.2, 0.2), (0.8, 0.2), (0.2, 0.8), (0.8, 0.8))
 DRAG_STEPS: Final = 12
+#: Frames in a row in which a dragged bar must not have moved before the mouse is released.
+STILL_FRAMES: Final = 4
+_FRAMES_JS = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))"
+_STILL_JS = """([el, frames]) => {
+    const box = el.getBoundingClientRect();
+    const key = box.left.toFixed(1) + ':' + box.top.toFixed(1);
+    const seen = window.__still || {key: '', count: 0};
+    seen.count = seen.key === key ? seen.count + 1 : 0;
+    seen.key = key;
+    window.__still = seen;
+    return seen.count >= frames;
+}"""
 _WATCH_JS = """div => {
     window.__restyles = 0;
     div.on('plotly_restyle', () => { window.__restyles += 1; });
@@ -171,12 +183,22 @@ class ChartDom:
         self.page.mouse.click(x, y)
 
     def drag_bar(self, name: str, *, dx: float = 0, dy: float = 0) -> None:
-        """Press the bar of ``name``, move by (``dx``, ``dy``) pixels in steps, release."""
+        """Press the bar of ``name``, move by (``dx``, ``dy``) pixels in steps, release.
+
+        Each step waits two animation frames and the release waits until the bar has stopped
+        following the pointer (``STILL_FRAMES`` frames at the same place). Without that a busy
+        machine merges the moves of one drag and the browser delivers the release before the last
+        of them: the bar is dropped short of where it was taken and the snap layout puts it back.
+        """
         x, y = self.bar_centre(name)
         mouse = self.page.mouse
         mouse.move(x, y)
         mouse.down()
-        mouse.move(x + dx, y + dy, steps=DRAG_STEPS)
+        for step in range(1, DRAG_STEPS + 1):
+            mouse.move(x + dx * step / DRAG_STEPS, y + dy * step / DRAG_STEPS)
+            self.page.evaluate(_FRAMES_JS)
+        self.page.evaluate("() => { window.__still = null; }")
+        self.page.wait_for_function(_STILL_JS, arg=[self.bar(name).element_handle(), STILL_FRAMES])
         mouse.up()
 
     def expect_stack(self, names: list[str], *, axis: str = "y") -> None:
