@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-30
+
+### Fixed
+
+- The Qodana scan of the release job (first run, tag `v0.3.0`) failed the quality gate on two findings in `scripts/qodana_token.py`: a local variable `main` that shadowed the function `main` (moderate; the gate allows none) and three "unresolved references" to the Infisical SDK, which only the `infisical` dependency group installs (now marked with `# noinspection`). The Infisical OIDC login of that run worked and the coverage was 100%. Nothing else changed from 0.3.0.
+
 ## [0.3.0] - 2026-12-30
+
+Tagged `v0.3.0`, but never published: its release job stopped at Qodana before any upload to TestPyPI or PyPI, and a tag cannot be moved. The changes below ship in 0.3.1.
 
 ### Added
 
