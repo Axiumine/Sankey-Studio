@@ -38,11 +38,17 @@ SAVED_NOTE = re.compile(r"Node order saved with this graph\. .*press Reset order
 PINNED_NOTE = re.compile(r"\d+ colours were pinned so the chart keeps its colours")
 HEX = re.compile(r"#[0-9a-f]{6}")
 UNSAVED = "Unsaved changes"
+#: (orientation, arrangement, dx, dy) of the drag of ``Utilities`` above ``Rent``.
+#: In a vertical chart the bar follows the pointer by about 0.6 of the distance, and ``Rent`` stands
+#: flush with the left edge of the plot, so ``Utilities`` has to be taken well past that edge: the
+#: pointer ends outside the window (the button is down, so the browser keeps sending it). A shorter
+#: drag is pushed back by the snap layout and nothing is reordered: ``-450`` never worked, ``-600``
+#: worked only when every move arrived, ``-900`` has margin.
 MODES = [
     pytest.param(("h", "snap", 0, -300), id="horizontal-snap"),
     pytest.param(("h", "perpendicular", 0, -300), id="horizontal-perpendicular"),
     pytest.param(("h", "freeform", 0, -300), id="horizontal-freeform"),
-    pytest.param(("v", "snap", -600, 0), id="vertical-snap"),
+    pytest.param(("v", "snap", -900, 0), id="vertical-snap"),
     pytest.param(("v", "perpendicular", -600, 0), id="vertical-perpendicular"),
 ]
 SVG_NODE = re.compile(

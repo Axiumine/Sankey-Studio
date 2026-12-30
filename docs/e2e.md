@@ -389,7 +389,9 @@ New signals the page objects wait on: `new-wizard[data-step]` and `#page-root[da
 with `chart-settings-button[aria-expanded]`, `graph-settings-button[aria-expanded]`, `sankey-chart[data-node-order]`
 (the node names in figure order, joined by `|`, set after each draw), and the attached or detached dialogs. After a
 drag the chart animates for about half a second: `ChartDom.expect_stack(names)` polls the bar positions and
-`ChartDom.expect_drawn_order` the order, never a clock.
+`ChartDom.expect_drawn_order` the order, never a clock. `ChartDom.drag_bar` moves one step per two animation frames and
+waits until the bar has stopped before it releases the mouse: on a busy machine the browser merges the moves of a
+drag and delivers the release before the last of them, and the snap layout then puts the bar back.
 
 Two more bounded waits cover what is not in a browser. `wait_until(probe, timeout=10, what=...)`
 (`support/waits.py`) polls a probe every 50 ms and fails with `timed out after Ns waiting for <what>;
