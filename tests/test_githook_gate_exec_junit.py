@@ -48,13 +48,6 @@ def test_steps_without_junit_never_get_a_report_argument(rig: Rig) -> None:
     assert not (rig.gate.log_dir / "fast.junit").exists()
 
 
-def test_only_the_cov_step_of_qodana_is_a_pytest_step(rig: Rig) -> None:
-    assert run_check(rig, "qodana") == 0
-    cov, qodana = rig.runner.calls
-    assert cov.argv[-1] == f"JUNIT={report_dir(rig, 'qodana')}/report.xml"
-    assert qodana.argv == ("make", "qodana")
-
-
 def test_stale_reports_are_deleted_before_a_run(rig: Rig) -> None:
     stale = report_dir(rig, "memray") / "report.xml"
     stale.parent.mkdir(parents=True)
@@ -100,11 +93,6 @@ def test_the_same_mongo_skip_fails_every_other_pytest_check(rig: Rig) -> None:
         rig.runner.skips[name] = (MONGO_SKIP,)
         assert run_check(rig, name) == 1, name
         assert not rig.stamped(name, rig.tree())
-
-
-def test_the_cov_step_of_qodana_tolerates_the_same_skips(rig: Rig) -> None:
-    rig.runner.skips["cov"] = (MONGO_SKIP,)
-    assert run_check(rig, "qodana") == 0
 
 
 JUNIT_FAILURES = [

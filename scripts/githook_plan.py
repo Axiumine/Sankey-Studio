@@ -12,12 +12,11 @@ Checks (the units that get a stamp), in the order they run:
 * ``e2e-mongo``  both real-MongoDB selections against the project-local Mongo
 * ``e2e-mongo-rs``  the same flows against the user's replica set (``SANKEY_TEST_MONGO_RS_URI``
                     from the environment or the repo-root ``.env``, read by the tests only)
-* ``qodana``     a fresh ``make cov`` and then ``make qodana`` (before mutation: it fails sooner)
 * ``mutation``   ``make mutate`` then ``make mutate-gate`` as one unit (never a stale mutants/)
 
 Some checks need something from the machine that a 30 minute run should not discover at the end:
-``Check.needs`` names the quick probes (``PREFLIGHTS``: Docker answers, ``QODANA_TOKEN`` is set,
-the replica set answers) that run, in seconds and unstamped, before the first long check of a
+``Check.needs`` names the quick probes (``PREFLIGHTS``: Docker answers, the replica set
+answers) that run, in seconds and unstamped, before the first long check of a
 run. A failing probe refuses the push or the commit at once.
 
 Tiers are cumulative groups of checks (``release`` is everything):
@@ -25,7 +24,7 @@ Tiers are cumulative groups of checks (``release`` is everything):
 * ``commit``   fast
 * ``push``     commit + cov, memray, e2e
 * ``main``     push + security
-* ``release``  main + e2e-mongo, e2e-mongo-rs, qodana, mutation
+* ``release``  main + e2e-mongo, e2e-mongo-rs, mutation
 
 The pre-push hook requires the ``commit`` tier only, whatever is pushed: the hooks stay light and
 CI runs the rest. With ``SANKEY_GATE_FULL=1`` it requires the whole tier of the pushed ref: the
@@ -93,7 +92,6 @@ def make(target: str, *, junit: bool = False, allow_skips: tuple[str, ...] = ())
 COV_STEP: Final = make("cov", junit=True, allow_skips=(MONGO_ENV,))
 
 DOCKER_PROBE: Final = "preflight-docker"
-QODANA_PROBE: Final = "preflight-qodana"
 RS_PROBE: Final = "preflight-rs"
 
 #: The quick probes of the machine (never stamped, never part of a tier): ``make <name>``.
@@ -102,7 +100,6 @@ PREFLIGHTS: Final[dict[str, Check]] = {
     check.name: check
     for check in (
         Check(DOCKER_PROBE, (make(DOCKER_PROBE),)),
-        Check(QODANA_PROBE, (make(QODANA_PROBE),)),
         Check(RS_PROBE, (make(RS_PROBE, junit=True),)),
     )
 }
@@ -126,7 +123,6 @@ CHECKS: Final[dict[str, Check]] = {
         # The replica set is the user's own (no Docker). Without its URI the tests skip, and a skip
         # fails the check; an unreachable set fails the tests. Either way the push is refused.
         Check("e2e-mongo-rs", (make("e2e-mongo-rs", junit=True),), needs=(RS_PROBE,)),
-        Check("qodana", (COV_STEP, make("qodana")), needs=(DOCKER_PROBE, QODANA_PROBE)),
         Check("mutation", (make("mutate"), make("mutate-gate"))),
     )
 }

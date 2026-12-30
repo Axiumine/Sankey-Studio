@@ -15,13 +15,13 @@ SHA_A = "a" * 40
 SHA_B = "b" * 40
 PUSH_TIER = ("fast", "cov", "memray", "e2e")
 MAIN_TIER = (*PUSH_TIER, "security")
-RELEASE_TIER = (*MAIN_TIER, "e2e-mongo", "e2e-mongo-rs", "qodana", "mutation")
+RELEASE_TIER = (*MAIN_TIER, "e2e-mongo", "e2e-mongo-rs", "mutation")
 
 
 # --------------------------------------------------------------------------- the check table
 
 
-def test_the_nine_checks_run_in_this_order() -> None:
+def test_the_eight_checks_run_in_this_order() -> None:
     assert plan.CHECK_ORDER == (
         "fast",
         "cov",
@@ -30,7 +30,6 @@ def test_the_nine_checks_run_in_this_order() -> None:
         "security",
         "e2e-mongo",
         "e2e-mongo-rs",
-        "qodana",
         "mutation",
     )
     assert tuple(plan.CHECKS) == plan.CHECK_ORDER
@@ -49,7 +48,6 @@ EXACT_STEPS = [
     Case("security", targets("semgrep-test", "semgrep", "trivy")),
     Case("e2e-mongo", targets("e2e-mongo")),
     Case("e2e-mongo-rs", targets("e2e-mongo-rs")),
-    Case("qodana", targets("cov", "qodana")),
     Case("mutation", targets("mutate", "mutate-gate")),
 ]
 
@@ -70,7 +68,6 @@ JUNIT_STEPS = [
     Case("security", [False, False, False]),
     Case("e2e-mongo", [True]),
     Case("e2e-mongo-rs", [True]),
-    Case("qodana", [True, False]),
     Case("mutation", [False, False]),
 ]
 
@@ -92,7 +89,6 @@ def test_only_the_mongo_unit_tests_may_skip_and_only_inside_cov() -> None:
     }
     assert allowed == {
         ("cov", 0): (plan.MONGO_ENV,),
-        ("qodana", 0): (plan.MONGO_ENV,),
     }
     assert plan.MONGO_ENV == "SANKEY_TEST_MONGO_URI"
 
@@ -165,7 +161,7 @@ RESOLVE = [
     Case(("main",), MAIN_TIER),
     Case(("release",), RELEASE_TIER),
     Case(("e2e", "fast"), ("fast", "e2e")),
-    Case(("mutation", "qodana"), ("qodana", "mutation")),
+    Case(("mutation", "security"), ("security", "mutation")),
     Case(("push", "cov", "cov"), PUSH_TIER),
     Case(("security", "push"), (*PUSH_TIER, "security")),
     Case(("e2e-mongo", "commit"), ("fast", "e2e-mongo")),
@@ -190,7 +186,7 @@ def test_resolve_names_rejects_an_unknown_name_and_lists_the_valid_ones(name: st
         plan.resolve_names(["fast", name])
     assert str(caught.value) == (
         f"unknown check or tier {name!r}; use one of: fast, cov, memray, e2e, security, "
-        "e2e-mongo, e2e-mongo-rs, qodana, mutation, commit, push, main, release"
+        "e2e-mongo, e2e-mongo-rs, mutation, commit, push, main, release"
     )
     assert isinstance(caught.value, ValueError)
 

@@ -69,6 +69,7 @@ Contents
 | [ADR-49](#adr-49-github-actions-jobs-run-on-the-maintainers-self-hosted-runners) | GitHub Actions jobs run on the maintainer's self-hosted runners |
 | [ADR-50](#adr-50-the-git-hooks-run-only-the-fast-check-the-workflows-run-the-gates) | The git hooks run only the fast check; the workflows run the gates |
 | [ADR-51](#adr-51-the-qodana-token-is-read-from-infisical-with-oidc) | The Qodana token is read from Infisical with OIDC |
+| [ADR-52](#adr-52-qodana-is-not-part-of-any-local-gate) | Qodana is not part of any local gate |
 
 ## ADR-01 Storage protocol and graph ids
 
@@ -1069,3 +1070,15 @@ Three kinds of job stay on a GitHub runner:
 **Why.** One place holds and rotates the token, and a workflow or a fork has no GitHub secret to read. A token read by a branch run is refused by the identity's subject.
 
 **Accepted risks.** Nothing in the repository proves that the identity's trust (subject, audience) matches what GitHub sends: the first tag is the first real login. A tag pushed while Infisical or the runner is down cannot be released until they are back. The runners that run the job are persistent (ADR-49), so the masked token passes through a machine that other jobs share.
+
+## ADR-52 Qodana is not part of any local gate
+
+**Status.** Refines [ADR-50](#adr-50-the-git-hooks-run-only-the-fast-check-the-workflows-run-the-gates) and [ADR-51](#adr-51-the-qodana-token-is-read-from-infisical-with-oidc).
+
+**Context.** ADR-50 moved Qodana to `release.yml`, but the opt-in full gate (`SANKEY_GATE_FULL=1 git push`, `make gate-release`) and `make full` still ran it.
+
+**Decision.** The `qodana` check and the `preflight-qodana` probe are removed. The `release` tier is `main` plus `e2e-mongo`, `e2e-mongo-rs` and `mutation`. `make full` has no Qodana. `scripts/qodana.sh --check` is gone. `make qodana` stays, as a manual target.
+
+**Why.** The owner's rule: Qodana runs only when a release is made, so it has one place, the `qodana` job of `release.yml`.
+
+**Accepted risks.** A local release gate no longer shows a Qodana failure before the tag is pushed.

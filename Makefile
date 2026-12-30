@@ -1,7 +1,7 @@
 .PHONY: sync lint format typecheck caps test e2e e2e-serial e2e-mongo e2e-mongo-rs cov memray profile mutate mutate-gate \
         semgrep semgrep-test trivy qodana security hooks hooks-check \
         gate-commit gate-push gate-main gate-release check ci full serve mongo-up mongo-down mongo-absent clean \
-        preflight-docker preflight-qodana preflight-rs
+        preflight-docker preflight-rs
 
 PY := uv run
 SRC := src tests scripts
@@ -122,7 +122,8 @@ semgrep-test:
 trivy:
 	scripts/trivy.sh
 
-# Qodana Ultimate Plus: needs QODANA_TOKEN in .env (see .env.example); uploads to Qodana Cloud
+# Qodana Ultimate Plus, uploads to Qodana Cloud. MANUAL: run by hand; no hook, gate or aggregate runs
+# it; the release workflow runs it on a vX.Y.Z tag. Needs QODANA_TOKEN (Infisical, the environment or .env)
 qodana:
 	scripts/qodana.sh
 
@@ -131,13 +132,9 @@ security: semgrep-test semgrep trivy
 # ---------------------------------------------------------------- preflight probes
 # The hook gate runs these first, in seconds, so that a push of main or a tag that cannot pass is
 # refused before the 30 minute checks (scripts/githook_plan.py, Check.needs). Nothing is changed.
-# Docker answers: needed by security, e2e-mongo and qodana
+# Docker answers: needed by security and e2e-mongo
 preflight-docker:
-	@docker info >/dev/null 2>&1 || { echo "Docker does not answer: security, e2e-mongo and qodana need it" >&2; exit 1; }
-
-# QODANA_TOKEN is set (the environment or the repo-root dotenv file, read by scripts/qodana.sh only)
-preflight-qodana:
-	scripts/qodana.sh --check
+	@docker info >/dev/null 2>&1 || { echo "Docker does not answer: security and e2e-mongo need it" >&2; exit 1; }
 
 # The replica set answers: one cheap test of the e2e-mongo-rs suite (a skipped test fails the probe)
 preflight-rs:
@@ -159,7 +156,7 @@ hooks-check:
 
 # The same checks as the hooks, for a human at a terminal: each one writes a stamp for the tree of
 # HEAD (needs a clean working tree), and the next commit or push finds it. Cumulative tiers:
-# commit (fast), push (+ cov memray e2e), main (+ security), release (+ e2e-mongo e2e-mongo-rs qodana mutation)
+# commit (fast), push (+ cov memray e2e), main (+ security), release (+ e2e-mongo e2e-mongo-rs mutation)
 gate-commit:
 	$(GATE) run commit
 
@@ -177,7 +174,7 @@ check: lint typecheck caps cov memray
 
 ci: check security e2e
 
-full: ci mutate mutate-gate qodana
+full: ci mutate mutate-gate
 
 # ---------------------------------------------------------------- run
 serve:

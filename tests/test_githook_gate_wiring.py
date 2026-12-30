@@ -281,8 +281,17 @@ def test_the_gate_wrapper_targets_need_no_other_target_first() -> None:
 
 def test_the_preflight_targets_probe_and_change_nothing() -> None:
     assert "docker info" in make_dry_run("preflight-docker")
-    assert make_dry_run("preflight-qodana").strip() == "scripts/qodana.sh --check"
     printed = make_dry_run("JUNIT=/r/report.xml", "preflight-rs")
     assert "tests/e2e/mongo_rs/test_rs_topology.py::test_the_uri_reaches_a_replica_set" in printed
     assert '-m "e2e and mongo_rs"' in printed
     assert re.findall(r'--junitxml="([^"]+)"', printed) == ["/r/report.xml"]
+
+
+def test_qodana_is_manual_and_no_hook_gate_or_aggregate_runs_it() -> None:
+    for check in [*CHECKS.values(), *PREFLIGHTS.values()]:
+        for step in check.steps:
+            assert "qodana" not in make_dry_run(step.argv[1]), (check.name, step.argv)
+    assert not [name for name in [*CHECKS, *PREFLIGHTS] if "qodana" in name]
+    assert "qodana" in phony_targets()
+    assert make_dry_run("qodana").strip() == "scripts/qodana.sh"
+    assert "qodana" not in make_dry_run("full")

@@ -36,8 +36,8 @@ Contents
 | Mutation | `make mutate`, `make mutate-gate` | mutmut 3.x score of at least 95 | `mutation.yml`: pull requests that change code, tests or dependencies |
 | Semgrep | `make semgrep-test`, `make semgrep` | rule tests green, no finding in `src` and `scripts` | `ci-security.yml` |
 | Trivy | `make trivy` | no fixed HIGH or CRITICAL vulnerability in the runtime packages of `uv.lock`, no secret, no misconfiguration | `ci-security.yml` |
-| Qodana | `make qodana` | Ultimate Plus inspection; needs `QODANA_TOKEN` (Infisical, the environment or `.env`) | `release.yml`: a tag push; reads the token from Infisical with OIDC |
-| Aggregates | `make check`, `make ci`, `make full` | `check` = lint typecheck caps cov memray; `ci` = check plus security and e2e; `full` = ci plus mutate, mutate-gate and qodana | none: for a human at a terminal |
+| Qodana | `make qodana` | Ultimate Plus inspection; needs `QODANA_TOKEN` (Infisical, the environment or `.env`) | `release.yml` only: a tag push; reads the token from Infisical with OIDC. No hook, gate tier or aggregate runs it |
+| Aggregates | `make check`, `make ci`, `make full` | `check` = lint typecheck caps cov memray; `ci` = check plus security and e2e; `full` = ci plus mutate and mutate-gate | none: for a human at a terminal |
 
 The gate and the hosted jobs fail on any skipped test, so a missing browser or database cannot turn a gate green (see
 [Fail-closed rules](#fail-closed-rules)).
@@ -186,9 +186,9 @@ rendering) under `memray run`, prints `memray stats` and writes a flamegraph to
   `scripts/qodana.sh`. It reads `QODANA_TOKEN` from Infisical when the machine is set up for it
   (next bullet), else from the process environment or a local `.env` (copy `.env.example`; `.env` is
   gitignored), keeps it in the process environment only, never prints it and uploads results to
-  Qodana Cloud. Never read, print or copy `.env`. A missing token is a non-zero exit (2), so the
-  `qodana` check of the hooks fails closed. Run `make cov` first (the `qodana` check does, right
-  before `make qodana`): only `reports/coverage/coverage.xml` is imported, as a copy in `.qodana/code-coverage` whose `<source>`
+  Qodana Cloud. Never read, print or copy `.env`. A missing token is a non-zero exit (2). It runs in
+  `release.yml` on a tag and by hand only: no hook, gate tier or make aggregate runs it. Run `make cov`
+  first: only `reports/coverage/coverage.xml` is imported, as a copy in `.qodana/code-coverage` whose `<source>`
   is rewritten to the container path `/data/project`. The IDE needs a Python 3.14 interpreter,
   otherwise it reports valid `X | None` hints, dataclasses and `with lock:` blocks as errors. The
   container user cannot write its HOME and the host `.venv` points at host paths, so the
@@ -213,7 +213,7 @@ rendering) under `memray run`, prints `memray stats` and writes a flamegraph to
   the run with exit 2 and the cause, and never falls back to an old token. Certificate verification stays on; for
   the server's own CA the script points `requests` at the CA bundle of the machine (`REQUESTS_CA_BUNDLE`, only
   while it asks). No message holds the token, the client secret or what the server answered; the token is not a
-  command-line argument. `make preflight-qodana` (`scripts/qodana.sh --check`) does the read.
+  command-line argument.
 * **Docker.** Docker is used only through `make semgrep`, `make semgrep-test`, `make trivy`,
   `make qodana`, `make mongo-up`, `make mongo-down` and `make mongo-absent` (the `e2e-mongo` check of
   the hooks runs the last three itself).
@@ -397,7 +397,7 @@ refuses instead of passing. `commit-msg` stays a bash script.
 | `pre-commit` | commit, amend, the commit that concludes a conflicted merge | `fast` | the index (`git write-tree`) |
 | `pre-merge-commit` | a clean `merge --no-ff`; not a fast-forward | `fast` | the index |
 | `pre-push` | any push | the messages of the new commits, then `fast` | the pushed commit (an annotated tag is peeled) |
-| `pre-push` with `SANKEY_GATE_FULL=1`, remote ref `refs/heads/main` or `refs/tags/*` | `git push origin main`, `git push origin feature:main`, a tag push | the messages of the new commits, then the `release` tier: `fast`, `cov`, `memray`, `e2e`, `security`, `e2e-mongo`, `e2e-mongo-rs`, `qodana`, `mutation` | the pushed commit (an annotated tag is peeled) |
+| `pre-push` with `SANKEY_GATE_FULL=1`, remote ref `refs/heads/main` or `refs/tags/*` | `git push origin main`, `git push origin feature:main`, a tag push | the messages of the new commits, then the `release` tier: `fast`, `cov`, `memray`, `e2e`, `security`, `e2e-mongo`, `e2e-mongo-rs`, `mutation` | the pushed commit (an annotated tag is peeled) |
 | `pre-push` with `SANKEY_GATE_FULL=1`, any other remote ref | a branch push | the messages of the new commits, then the `push` tier: `fast`, `cov`, `memray`, `e2e` | the pushed commit |
 
 * With `SANKEY_GATE_FULL=1` the tier follows the name on the REMOTE side of the refspec, so `git push origin feature:main` is a
@@ -427,11 +427,9 @@ it) or *unknown*:
 | `security` | `make semgrep-test`, `make semgrep`, `make trivy` | not known (Docker; a Trivy database refresh downloads about 120 MB) | unknown |
 | `e2e-mongo` | start the project Mongo if it is not running, `make e2e-mongo JUNIT=<report>`, stop it again | not known | unknown |
 | `e2e-mongo-rs` | `make e2e-mongo-rs JUNIT=<report>` against the replica set of `SANKEY_TEST_MONGO_RS_URI` (no Docker, nothing started or stopped) | about 85 s against a replica set on a LAN (95 tests, one local run) | measured once, locally |
-| `qodana` | `make cov JUNIT=<report>` (fresh coverage), then `make qodana` | not known (a second coverage run, then a Qodana scan that uploads to Qodana Cloud) | unknown |
 | `mutation` | `make mutate`, then `make mutate-gate` | about 19 minutes with 8 workers, from the file times of the last local run (`mutants/`) | recorded locally, unverified |
 
-`qodana` runs before `mutation` on purpose: a missing token or a Qodana gate then fails before the
-19 minute mutation run. `mutate` and `mutate-gate` are one check, so the gate never judges a stale
+`mutate` and `mutate-gate` are one check, so the gate never judges a stale
 `mutants/`. Tiers are cumulative groups of checks:
 
 | Tier | Checks | Used by |
@@ -439,13 +437,13 @@ it) or *unknown*:
 | `commit` | `fast` | `pre-commit`, `pre-merge-commit`, `pre-push`, `make gate-commit` |
 | `push` | `commit` + `cov`, `memray`, `e2e` | full `pre-push` of any ref except `main` and tags, `make gate-push` |
 | `main` | `push` + `security` | `make gate-main` only |
-| `release` | `main` + `e2e-mongo`, `e2e-mongo-rs`, `qodana`, `mutation` (all nine) | full `pre-push` of `main` and tags, `make gate-release` |
+| `release` | `main` + `e2e-mongo`, `e2e-mongo-rs`, `mutation` (all eight) | full `pre-push` of `main` and tags, `make gate-release` |
 
 **Runtime figures.** Measured: `fast`. Documented: `e2e` (under 3 minutes). Recorded locally and
 unverified: the unit suite (about 91 s of test time) and `mutation` (about 19 minutes). Unknown:
-`memray`, `security`, `e2e-mongo`, `qodana`, the coverage overhead and every total. On these figures
+`memray`, `security`, `e2e-mongo`, the coverage overhead and every total. On these figures
 a `push` run takes about 5 minutes plus `memray` and the coverage overhead, and a `release` run
-about 25 minutes plus the four unknown checks; plan for 30 minutes or more. The first real runs measure the unknown ones: every check
+about 25 minutes plus the three unknown checks; plan for 30 minutes or more. The first real runs measure the unknown ones: every check
 prints `gate: <check>: ok in 123.4s` and stores the time of the whole check and of each step in its
 stamp (`duration_s`, `steps[].duration_s`). Read them from the output or the stamp and replace the
 unknown cells of the table above.
@@ -489,9 +487,8 @@ as `e2e` in one process), `make profile` (no pass or fail), `make format` (it re
 
 ### Fail-closed rules
 
-* **A skipped test fails the check.** The JUnit reports of `cov`, `memray`, `e2e`, `e2e-mongo`, `e2e-mongo-rs` and
-  `qodana`'s coverage run are read after the run. Any `skipped` test fails it, except in `cov` and
-  `qodana` a skip whose reason names `SANKEY_TEST_MONGO_URI` (the 8 mongo-marked unit tests; the
+* **A skipped test fails the check.** The JUnit reports of `cov`, `memray`, `e2e`, `e2e-mongo` and `e2e-mongo-rs`
+  are read after the run. Any `skipped` test fails it, except in `cov` a skip whose reason names `SANKEY_TEST_MONGO_URI` (the 8 mongo-marked unit tests; the
   `e2e-mongo` check runs them). A missing report, a report that was cut off and a run with no test
   case fail too. This is what keeps "no Chrome", "no Mongo" and "no replica set" from turning `e2e`,
   `e2e-mongo` and `e2e-mongo-rs` green. It also makes the machine part of the gate. To pass `cov` a machine needs Chrome or
@@ -506,8 +503,6 @@ as `e2e` in one process), `make profile` (no pass or fail), `make format` (it re
   purpose: a gate with a list of known switches cannot catch the next one, so a global `UV_OFFLINE=1`
   is refused too (unset it for the push). A commit and a push that needs no `security` run are never
   refused for it. There are no waiver variables.
-* **Qodana needs its token.** `scripts/qodana.sh` exits 2 without `QODANA_TOKEN`, and the `qodana`
-  check fails. The gate never opens `.env`.
 * **The child environment is scrubbed.** Every check starts with the hook's own environment minus
   git's local variables (`GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE` and the rest of
   `git rev-parse --local-env-vars`, so a test that runs `git init` cannot touch the real
@@ -608,7 +603,7 @@ every refusal, whatever the exit code of the failed command (that code is in the
 
 ```bash
 make gate-push                  # fast, cov, memray, e2e on the tree of HEAD; leaves stamps if the tree is clean
-make gate-release               # all nine checks; the later push of main or a tag then returns at once
+make gate-release               # all eight checks; the later push of main or a tag then returns at once
 uv run --no-project --python 3.14 python -m scripts.githook_gate plan release     # which checks have a stamp
 uv run --no-project --python 3.14 python -m scripts.githook_gate run cov --force   # run one check again
 uv run --no-project --python 3.14 python -m scripts.githook_gate hooks-check       # what make hooks-check runs

@@ -29,7 +29,7 @@ Contents
 | Who may add or bump one | A contributor does not add or bump one in a pull request without agreeing it in an issue first ([CONTRIBUTING.md](../CONTRIBUTING.md#rules-for-code)); AI assistants are told to ask first. No test or script checks this. |
 | What scans them | Trivy scans the runtime packages of `uv.lock` in the push gate of `main` and tags, on the maintainer's machine, and in GitHub Actions on every push to `main` and every pull request (`ci-security.yml`) and weekly (`trivy-weekly.yml`). Qodana is configured for dependency checks but excludes `uv.lock`. GitHub Dependabot alerts and security updates are switched on, and since 2026-10-17 GitHub's dependency graph lists the 76 locked packages (runtime and development), with no open alert (see below). |
 | What blocks a push | On a machine with the hooks enabled, a push of `main` or a tag is refused for a Trivy finding of severity HIGH or CRITICAL (a vulnerability that has a fix, a secret, a misconfiguration). Trivy does not check the licences of the packages in `uv.lock`. |
-| Is there CI | Hosted workflows run on every push to `main` and every pull request, but nothing requires them to pass: lint, strict types, the code caps and the unit tests with the coverage gate (`ci.yml`), the memory budgets (`ci.yml`), the browser and real-MongoDB end-to-end suites (`ci-e2e.yml`) and Semgrep and Trivy (`ci-security.yml`). Mutation testing runs hosted only when started by hand (`mutation.yml`). Other workflows publish a tagged release, run Trivy weekly, run CodeQL, run the OpenSSF Scorecard and fuzz the parsers. Qodana, the replica-set suite and the gate itself run only in the git hooks, which are client-side. |
+| Is there CI | Hosted workflows run on every push to `main` and every pull request, but nothing requires them to pass: lint, strict types, the code caps and the unit tests with the coverage gate (`ci.yml`), the memory budgets (`ci.yml`), the browser and real-MongoDB end-to-end suites (`ci-e2e.yml`) and Semgrep and Trivy (`ci-security.yml`). Mutation testing runs hosted only when started by hand (`mutation.yml`). Other workflows publish a tagged release, run Trivy weekly, run CodeQL, run the OpenSSF Scorecard and fuzz the parsers. Qodana runs only in `release.yml`, on a release tag. The gate itself runs only in the git hooks, which are client-side. |
 
 ## What counts as a dependency
 
@@ -159,7 +159,7 @@ These are the rules the repository states.
 | Trivy | the maintainer's machine, in Docker | the `security` check, on a push of `main` or a tag | the runtime packages of `uv.lock`, secrets, misconfigurations | refuses the push |
 | Trivy, on push and pull request | GitHub Actions (`ci-security.yml`), same script and config | every push to `main` and every pull request to `main` | the same | a failed job that nothing requires; the SARIF file is kept as an artifact |
 | Trivy, weekly | GitHub Actions (`trivy-weekly.yml`), same script and config | every Monday 05:23 UTC and on demand | the same | a failed run, e-mailed to the person who last changed the schedule |
-| Qodana | the maintainer's machine, in Docker; results go to Qodana Cloud | the `qodana` check, on a push of `main` or a tag | configured for a dependency licence audit and vulnerable libraries; `uv.lock` is excluded, so what it reads is unverified | a failed check refuses the push |
+| Qodana | `release.yml`, in Docker (by hand: `make qodana`); results go to Qodana Cloud | the `qodana` job, on a release tag | configured for a dependency licence audit and vulnerable libraries; `uv.lock` is excluded, so what it reads is unverified | a failed job stops the upload of the release |
 | Dependabot alerts | GitHub | continuously | what GitHub's dependency graph lists: since 2026-10-17 the 76 locked packages, runtime and development | an alert on GitHub (none open on 2026-10-17) |
 | Dependabot security updates | GitHub | when an alert has a fixed version | the same | a pull request proposing the bump |
 
@@ -406,8 +406,9 @@ requests and on demand, and `mutation.yml` runs only on demand. The local action
   user's install would, and not from `uv.lock`. So the repository does not claim that a rebuild
   gives byte-identical files. What it does give is a signed link between the published files and
   this repository and workflow ([release.md](release.md#verifying-a-release)).
-* **The release workflow runs no tests and scans nothing.** The checks, Trivy included, run in the
-  maintainer's git hooks when the tag is pushed, and those are client-side. The tests run in the hooks (all suites) and in the hosted `ci.yml`, `ci-e2e.yml` and `ci-security.yml` (all except Qodana and the replica-set suite).
+* **The release workflow scans with Qodana only.** Its `qodana` job runs `make cov` and Qodana before
+  the upload; it runs no Trivy or Semgrep scan and no end-to-end suite. Those run in the hosted
+  `ci.yml`, `ci-e2e.yml` and `ci-security.yml`, and in a full gate of the git hooks, which is client-side.
 
 ## Limits
 

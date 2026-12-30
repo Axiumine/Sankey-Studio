@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Giovanni Manzoni
 """The preflight probes: quick prerequisite checks before the first long check of a run.
 
-A push of ``main`` or a tag needs Docker, the Qodana token and the user's replica set. Finding
+A push of ``main`` or a tag needs Docker and the user's replica set. Finding
 that out after 25 minutes of ``cov`` and ``e2e`` is too late, so the gate probes them first (each
 probe is a ``make`` target, run unstamped) and refuses the push when one fails.
 """
@@ -23,7 +23,7 @@ from tests.githook_support import Case, Rig, case_id, log_of, make_rig, push_lin
 if TYPE_CHECKING:
     from pathlib import Path
 
-PROBES = ["preflight-docker", "preflight-qodana", "preflight-rs"]
+PROBES = ["preflight-docker", "preflight-rs"]
 RELEASE_BODY = ["lint", "typecheck", "caps", "cov", "memray", "e2e"]
 SKIP = "needs SANKEY_TEST_MONGO_RS_URI (a MongoDB replica set: environment or .env)"
 
@@ -50,7 +50,6 @@ NEEDS = [
     Case("security", ("preflight-docker",), "the scanners run in Docker"),
     Case("e2e-mongo", ("preflight-docker",), "the project Mongo is a container"),
     Case("e2e-mongo-rs", ("preflight-rs",), "the user's replica set, no Docker"),
-    Case("qodana", ("preflight-docker", "preflight-qodana"), "Docker and the token"),
     Case("mutation", (), "mutation needs nothing from the machine"),
 ]
 
@@ -79,9 +78,9 @@ NAMES = [
     Case(["fast", "cov", "memray", "e2e", "mutation"], [], "checks that need nothing"),
     Case(["security"], ["preflight-docker"], "security"),
     Case(["e2e-mongo-rs"], ["preflight-rs"], "the replica set"),
-    Case(["qodana", "security"], ["preflight-docker", "preflight-qodana"], "once, in order"),
+    Case(["security", "e2e-mongo"], ["preflight-docker"], "once"),
     Case(list(CHECK_ORDER), PROBES, "everything"),
-    Case(["qodana", "e2e-mongo-rs"], PROBES, "the fixed order, not the order of the checks"),
+    Case(["e2e-mongo-rs", "security"], PROBES, "the fixed order, not the order of the checks"),
 ]
 
 
@@ -94,8 +93,8 @@ def test_the_probes_of_a_run_are_listed_once_in_a_fixed_order(
 
 def test_a_release_push_probes_the_machine_before_its_first_long_check(rig: Rig) -> None:
     assert go(rig, main_push(rig)) == 0
-    assert rig.runner.labels[:4] == [*PROBES, "lint"]
-    assert "gate: preflight: preflight-docker, preflight-qodana, preflight-rs" in rig.text
+    assert rig.runner.labels[:3] == [*PROBES, "lint"]
+    assert "gate: preflight: preflight-docker, preflight-rs" in rig.text
     assert rig.text.count("not stamped: a probe of this machine") == len(PROBES)
     stamps = rig.gate.repo.common_dir / "hook-stamps"
     assert not [p for p in stamps.iterdir() if p.name.startswith("preflight")]
@@ -104,7 +103,6 @@ def test_a_release_push_probes_the_machine_before_its_first_long_check(rig: Rig)
 
 FAILING = [
     Case("preflight-docker", ["preflight-docker"], "Docker does not answer"),
-    Case("preflight-qodana", ["preflight-docker", "preflight-qodana"], "no token"),
     Case("preflight-rs", PROBES, "the replica set does not answer"),
 ]
 
@@ -132,7 +130,6 @@ def test_a_skipped_replica_set_test_fails_the_probe_and_says_why(rig: Rig) -> No
 MISSING = [
     Case("mutation", ["mutate", "mutate-gate"], "no probe for mutation"),
     Case("e2e-mongo-rs", ["preflight-rs", "e2e-mongo-rs"], "only the replica set"),
-    Case("qodana", ["preflight-docker", "preflight-qodana", "cov", "qodana"], "docker, token"),
     Case("e2e-mongo", ["preflight-docker", "ping-once", "e2e-mongo"], "docker only"),
 ]
 
@@ -153,18 +150,18 @@ def test_a_push_of_a_feature_branch_probes_nothing(rig: Rig) -> None:
 
 def test_a_dry_run_lists_the_probes_and_runs_nothing(rig: Rig) -> None:
     assert go(rig, main_push(rig), dry_run=True) == 1  # checks would run
-    assert "plan: preflight preflight-docker, preflight-qodana, preflight-rs (before" in rig.text
+    assert "plan: preflight preflight-docker, preflight-rs (before" in rig.text
     assert rig.runner.calls == []
 
 
 def test_a_by_hand_run_of_the_release_checks_probes_first_too(rig: Rig) -> None:
-    outcome = ensure_checks(rig.gate, ["qodana"], head_target(rig.gate))
+    outcome = ensure_checks(rig.gate, ["e2e-mongo-rs"], head_target(rig.gate))
     assert outcome.code == 0
-    assert rig.runner.labels == ["preflight-docker", "preflight-qodana", "cov", "qodana"]
+    assert rig.runner.labels == ["preflight-rs", "e2e-mongo-rs"]
 
 
 def test_a_failing_probe_of_a_by_hand_run_is_the_failed_check(rig: Rig) -> None:
     rig.runner.codes["preflight-docker"] = 3
-    outcome = ensure_checks(rig.gate, ["security", "qodana"], head_target(rig.gate))
+    outcome = ensure_checks(rig.gate, ["security", "e2e-mongo-rs"], head_target(rig.gate))
     assert (outcome.code, outcome.check, outcome.ran) == (3, "preflight-docker", True)
     assert rig.runner.labels == ["preflight-docker"]

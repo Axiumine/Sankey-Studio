@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 FAST = ["lint", "typecheck", "caps"]
 PUSH_TIER = ["fast", "cov", "memray", "e2e"]
 PUSH_LABELS = [*FAST, "cov", "memray", "e2e"]
-PROBES = ["preflight-docker", "preflight-qodana", "preflight-rs"]
+PROBES = ["preflight-docker", "preflight-rs"]
 RELEASE_LABELS = [
     *PROBES,
     *PUSH_LABELS,
@@ -39,8 +39,6 @@ RELEASE_LABELS = [
     "ping-once",
     "e2e-mongo",
     "e2e-mongo-rs",
-    "cov",
-    "qodana",
     "mutate",
     "mutate-gate",
 ]
@@ -258,7 +256,7 @@ def test_a_tree_that_changes_during_a_check_voids_that_stamp_and_refuses(rig: Ri
 
 def test_the_release_checks_stamped_earlier_are_not_run_again(rig: Rig) -> None:
     text = prepare(rig, "main")
-    names = ["fast", "cov", "memray", "e2e", "e2e-mongo", "e2e-mongo-rs", "qodana", "mutation"]
+    names = ["fast", "cov", "memray", "e2e", "e2e-mongo", "e2e-mongo-rs", "mutation"]
     rig.stamp_all(names, rig.tree())
     assert go(rig, text) == 0
     assert rig.runner.labels == ["preflight-docker", "semgrep-test", "semgrep", "trivy"]
@@ -321,7 +319,7 @@ def test_a_push_of_main_from_another_branch_asks_for_that_branch(rig: Rig) -> No
     rig.git("checkout", "-q", "main")
     assert go(rig, push_line("refs/heads/feature", feature, "refs/heads/main")) == 1
     assert (
-        "needs fast, cov, memray, e2e, security, e2e-mongo, e2e-mongo-rs, qodana, mutation;"
+        "needs fast, cov, memray, e2e, security, e2e-mongo, e2e-mongo-rs, mutation;"
     ) in rig.text
     assert lines_of(rig)[-1] == "gate: check it out (git checkout feature) and push again"
 
@@ -461,7 +459,7 @@ def test_a_dry_run_of_a_release_push_names_its_tier_and_the_offline_refusal(rig:
         "offline switches weaken the scans, unset it"
     ) in lines_of(rig)
     assert "check(s) would run" in lines_of(rig)[-1]
-    assert lines_of(rig)[-1] == "gate: dry run: 9 check(s) would run, nothing was run"
+    assert lines_of(rig)[-1] == "gate: dry run: 8 check(s) would run, nothing was run"
 
 
 def test_the_dry_run_argument_overrides_the_environment(rig: Rig) -> None:

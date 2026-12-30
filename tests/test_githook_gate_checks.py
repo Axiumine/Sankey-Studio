@@ -181,27 +181,6 @@ def test_ping_argv_is_the_helper_script_with_the_project_uri() -> None:
 # --------------------------------------------------------------------------- release wrapper order
 
 
-def test_qodana_runs_a_fresh_coverage_before_the_scan(rig: Rig) -> None:
-    assert run_check(rig, "qodana") == 0
-    assert rig.runner.labels == ["cov", "qodana"]
-    assert rig.stamped("qodana", rig.tree())
-    assert not rig.stamped("cov", rig.tree())
-
-
-def test_a_missing_qodana_token_fails_closed_with_the_script_exit_code(rig: Rig) -> None:
-    rig.runner.codes["qodana"] = 2
-    assert run_check(rig, "qodana") == 2
-    assert rig.runner.labels == ["cov", "qodana"]
-    assert rig.text.endswith(f"gate: FAILED qodana (exit 2); log: {log_of(rig, 'qodana')}\n")
-    assert not rig.stamped("qodana", rig.tree())
-
-
-def test_qodana_does_not_run_on_stale_coverage_when_the_fresh_run_fails(rig: Rig) -> None:
-    rig.runner.codes["cov"] = 1
-    assert run_check(rig, "qodana") == 1
-    assert rig.runner.labels == ["cov"]
-
-
 def test_mutation_runs_the_mutants_before_judging_them(rig: Rig) -> None:
     assert run_check(rig, "mutation") == 0
     assert rig.runner.labels == ["mutate", "mutate-gate"]

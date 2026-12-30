@@ -25,7 +25,7 @@ maintainers are listed in [MAINTAINERS.md](MAINTAINERS.md). Everyone taking part
 
 You need Python 3.14, [uv](https://docs.astral.sh/uv/) and `make`. The end-to-end tests also need
 Chrome or Chromium and `node`; the scanners (`make semgrep`, `trivy`, `qodana`) and the project
-MongoDB (`make mongo-up`) need Docker.
+MongoDB (`make mongo-up`) need Docker. No hook or gate tier runs Qodana: it runs in `release.yml` on a tag.
 
 ```bash
 git clone https://github.com/Axiumine/Sankey-Studio.git

@@ -355,17 +355,17 @@ make check    # lint, typecheck, caps, cov, memray
 | `make semgrep` | Semgrep with the project rules and registry packs (Docker) |
 | `make semgrep-test` | Tests of the Semgrep rules (Docker) |
 | `make trivy` | Trivy scan of `uv.lock`, secrets, misconfigurations and licences (Docker) |
-| `make qodana` | Qodana Ultimate Plus inspection (needs `QODANA_TOKEN`) |
+| `make qodana` | Qodana Ultimate Plus inspection, by hand only (needs `QODANA_TOKEN`) |
 | `make security` | `semgrep-test`, `semgrep`, `trivy` |
 | `make hooks` | `git config core.hooksPath .githooks` (`make sync` runs it) |
 | `make hooks-check` | Verify `core.hooksPath` and the modes of the four hook files (`git ls-files -s`) |
 | `make gate-commit` | The `commit` tier by hand: `fast` (lint, typecheck, caps) on HEAD, with a stamp |
 | `make gate-push` | The `push` tier by hand: `fast`, `cov`, `memray`, `e2e` |
 | `make gate-main` | The `main` tier by hand: `push` plus `security` |
-| `make gate-release` | The `release` tier by hand: `main` plus `e2e-mongo`, `e2e-mongo-rs`, `qodana`, `mutation` |
+| `make gate-release` | The `release` tier by hand: `main` plus `e2e-mongo`, `e2e-mongo-rs`, `mutation` |
 | `make check` | `lint`, `typecheck`, `caps`, `cov`, `memray` |
 | `make ci` | `check` plus `security` and `e2e` |
-| `make full` | `ci` plus `mutate`, `mutate-gate`, `qodana` |
+| `make full` | `ci` plus `mutate`, `mutate-gate` |
 | `make serve` | `uv run sankey-studio serve` |
 | `make mongo-up` | Start the project-local MongoDB (Docker) on `127.0.0.1:27117` |
 | `make mongo-down` | Stop it |
@@ -400,9 +400,9 @@ for that reason.
 * **Trivy** for dependencies, secrets, misconfigurations and licences, run in Docker.
 * **Qodana Ultimate Plus** runs in the release workflow, on a `vX.Y.Z` tag, with its `QODANA_TOKEN` read from
   Infisical through GitHub's OIDC token ([docs/release.md](docs/release.md#qodana-and-infisical)). `make qodana`
-  runs it by hand: `scripts/qodana.sh` takes the token from Infisical (the `INFISICAL_*` settings), else from the
+  runs it by hand (no hook, gate tier or make aggregate does): `scripts/qodana.sh` takes the token from Infisical (the `INFISICAL_*` settings), else from the
   environment or a gitignored `.env` (copy `.env.example`), into its own process, without printing it.
-* **Git hooks** that run every gate above before a commit or a push, with stamps so that a check
+* **Git hooks** that run the gates above, Qodana excepted, before a commit or a push, with stamps so that a check
   never runs twice on the same tree ([Commit policy](#commit-policy)).
 
 More in [docs/quality.md](https://github.com/Axiumine/Sankey-Studio/blob/main/docs/quality.md).
@@ -440,7 +440,7 @@ its `make` target, one at a time.
 | `commit-msg` | every commit and merge commit | the message format above |
 | `pre-commit`, `pre-merge-commit` | commit, amend, clean `merge --no-ff` | `fast`: `make lint`, `make typecheck`, `make caps` on the tree about to be committed |
 | `pre-push` | any push | the messages of the new commits, then `fast` |
-| `pre-push` with `SANKEY_GATE_FULL=1` | a full gate on request | `fast`, `cov`, `memray`, `e2e`; for `main` and tags also `security` (Semgrep, Trivy), `e2e-mongo`, `e2e-mongo-rs` (your replica set), `qodana` and `mutation` |
+| `pre-push` with `SANKEY_GATE_FULL=1` | a full gate on request | `fast`, `cov`, `memray`, `e2e`; for `main` and tags also `security` (Semgrep, Trivy), `e2e-mongo`, `e2e-mongo-rs` (your replica set) and `mutation` |
 
 The hooks stay light: the suites, the scanners and mutation testing run in the hosted workflows on every
 pull request, and Qodana when a release tag is pushed.
@@ -454,7 +454,7 @@ pull request, and Qodana when a release tag is pushed.
   carry the UTC date, because the scanner rules and the vulnerability database change daily. A failed
   push keeps the stamps of the checks that passed, so the next push resumes where it stopped.
 * **Preflight.** Before the first long check of a run the gate probes the machine in seconds:
-  `make preflight-docker` (Docker answers), `preflight-qodana` (`QODANA_TOKEN` is set) and
+  `make preflight-docker` (Docker answers) and
   `preflight-rs` (your replica set answers), each only when a check that needs it is still to run.
   A failing probe refuses the push at once, before `cov` and `e2e` spend 25 minutes.
 * **A push runs the missing checks itself**, in the foreground, so a full one can take many minutes. A full push of
@@ -467,7 +467,7 @@ pull request, and Qodana when a release tag is pushed.
   names the log of the last run of that check (`hook-logs/<check>.log` in the git common directory);
   `gate: <check>: junit: skipped test ...` means a test was skipped, which fails the gate; the other
   messages are listed in [docs/quality.md](https://github.com/Axiumine/Sankey-Studio/blob/main/docs/quality.md#reading-a-refusal).
-* **Fail closed.** A skipped test fails its check, a missing `QODANA_TOKEN` fails `qodana`, a push that
+* **Fail closed.** A skipped test fails its check, a push that
   has to run `security` is refused while an `*_OFFLINE` variable is set (it weakens the scans), and a
   busy lock or any error inside the gate refuses the commit or push. A push that only deletes a ref
   checks nothing. A dry run (`SANKEY_GATE_DRY_RUN=1`, `git push --dry-run`) still judges the commit
