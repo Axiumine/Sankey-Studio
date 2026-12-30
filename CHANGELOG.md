@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 ### Added
 
 - The `qodana` job of `release.yml` reads `QODANA_TOKEN` from Infisical with GitHub's OIDC token (`Infisical/secrets-action`) instead of a repository secret, so no token is stored on GitHub ([ADR-51](docs/decisions.md#adr-51-the-qodana-token-is-read-from-infisical-with-oidc), [docs/release.md](docs/release.md#qodana-and-infisical)). It fails at once, naming the setting, when one of the Infisical settings is missing.
